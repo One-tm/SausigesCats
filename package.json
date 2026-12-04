@@ -1,0 +1,1 @@
+{"name":"sausage-cats","private":true,"type":"module","scripts":{"start":"node tools/serve.mjs","build":"node tools/build.mjs","test":"node --test --experimental-test-isolation=none"}}
