@@ -33,6 +33,12 @@ async function checkGameplay(page,mobile){
   assert.ok(await page.getByRole('button',{name:'Город после приключения'}).isDisabled());
   await page.getByRole('button',{name:'Скины',exact:true}).click();assert.equal(await page.locator('.skin').count(),10);await page.screenshot({path:'docs/screenshots/skins.png'});
   await page.getByRole('button',{name:'Закрыть'}).click();await page.getByRole('button',{name:'Играть вдвоём'}).click();
+  assert.match(await page.locator('#toast').innerText(),/Мой дедушка не вернулся/);
+  await page.keyboard.press('i');
+  assert.ok(await page.locator('.log-entry').getByText('Три короткие вспышки').isVisible());
+  assert.equal(await page.locator('.log-entry').count(),1);
+  await page.keyboard.press('Escape');
+  await page.screenshot({path:'docs/screenshots/night-shift-2d.png'});
   await page.keyboard.down('d');await page.keyboard.down('ArrowRight');await page.clock.runFor(500);await page.keyboard.up('d');await page.keyboard.up('ArrowRight');
   assert.match(await page.locator('#stats').innerText(),/2P.*2 🥓/);
   await page.keyboard.press('w');await page.keyboard.press('ArrowUp');await page.clock.runFor(160);await page.screenshot({path:'docs/screenshots/coop.png'});
@@ -50,7 +56,8 @@ async function checkGameplay(page,mobile){
   await controller.evaluate(()=>window.pads.forEach(pad=>{pad.axes[0]=0;}));assert.match(await controller.locator('#stats').innerText(),/[2-5] 🥓/);
   await controller.evaluate(()=>{window.pads[0].buttons[8].pressed=true;});await controller.clock.runFor(34);assert.ok(await controller.getByRole('heading',{name:'Досье расследования'}).isVisible());
   await controller.evaluate(()=>{window.pads[0].buttons[8].pressed=false;window.pads[0].buttons[1].pressed=true;});await controller.clock.runFor(34);assert.ok(!await controller.locator('dialog').isVisible());
-  const park=await browser.newPage({viewport:{width:1280,height:780}});listen(park);await park.goto(url);await park.clock.install();
+  const park=await browser.newPage({viewport:{width:1280,height:780}});listen(park);await park.clock.install({time:new Date('2026-12-06T00:00:00Z')});
+  await park.clock.pauseAt(new Date('2026-12-06T00:00:01Z'));await park.goto(url);
   await park.getByRole('button',{name:'Новая игра'}).click();
   const walk=async ms=>{await park.keyboard.down('d');await park.clock.runFor(ms);await park.keyboard.up('d');};
   await walk(1060);await park.keyboard.press('s');await park.clock.runFor(50);
@@ -84,13 +91,31 @@ async function checkGameplay(page,mobile){
     if(await final.getByRole('heading',{name:'Город спасён!'}).isVisible())break;
   }
   await final.keyboard.up('g');assert.ok(sawPhase);assert.ok(await final.getByRole('heading',{name:'Город спасён!'}).isVisible());
-  await final.getByRole('button',{name:'Отключить насос и ждать рассвета'}).click();assert.ok(await final.getByText('Город встречает рассвет',{exact:false}).isVisible());
+  await final.getByRole('button',{name:'Отключить насос и ждать рассвета'}).click();assert.ok(await final.getByText('Хранитель находит киоск по голосу Маи',{exact:false}).isVisible());
   await final.getByRole('button',{name:'Исследовать вдвоём'}).click();await final.getByRole('button',{name:'Карта города'}).click();
   await final.getByRole('button',{name:'Крыши небоскрёбов'}).click();assert.equal(await final.locator('#place').innerText(),'Крыши небоскрёбов');
   await final.reload();assert.ok(await final.getByRole('button',{name:'Город после приключения'}).isEnabled());
   const offline=await browser.newPage();listen(offline);await offline.context().setOffline(true);await offline.goto(pathToFileURL(resolve('dist/index.html')).href);
   await offline.getByRole('button',{name:'Новая игра'}).click();assert.ok(await offline.locator('#world').isVisible());
   assert.deepEqual(errors,[]);console.log('Browser smoke passed: keyboard co-op, persistence, settings, mobile touch, two simulated Xbox controllers, deduction, final fight and epilogue, city mode, offline; screenshots saved.');
+}
+async function walkPassage(page,count,distance,z1,z2){
+  const two=count===2,right=two?['d','ArrowRight']:['d'];
+  const hold=async(keys,ms)=>{
+    if(!ms)return;
+    for(const k of keys)await page.keyboard.down(k);
+    await page.clock.runFor(Math.round(ms));
+    for(const k of keys)await page.keyboard.up(k);
+  };
+  const depth=async delta=>hold(delta>0?(two?['s','ArrowDown']:['s']):(two?['w','ArrowUp']:['w']),Math.abs(delta)/4.8*1000);
+  await depth(z1);await hold(right,(distance*.32-1)/4.8*1000);
+  await depth(z2-z1);await hold(right,(distance*.14-.7)/4.8*1000);
+  for(const k of right)await page.keyboard.down(k);
+  await page.keyboard.press('f');if(two)await page.keyboard.press('k');
+  await page.clock.runFor(Math.round((distance*.22+.7)/4.8*1000));
+  for(const k of right)await page.keyboard.up(k);
+  await depth(-z2);await hold(right,distance*.32/4.8*1000);
+  await page.keyboard.press('g');await page.clock.runFor(40);
 }
 async function checkNight(page,mobile){
   await page.clock.install();
@@ -102,14 +127,87 @@ async function checkNight(page,mobile){
   const inspect=async()=>{await page.keyboard.press('g');await page.clock.runFor(40);};
   await page.locator('#night-launch').click();
   await page.locator('#night-solo').click();
+  assert.match(await page.locator('#night-hint').innerText(),/куда уходит свет/);
+  const speaking=async key=>{
+    const player=page.locator('#night-dialogue-audio');
+    await player.evaluate((el,name)=>new Promise((resolve,reject)=>{
+      const limit=performance.now()+7000;
+      function check(){if(el.src.endsWith('/'+name+'.mp3')&&!el.paused&&el.readyState>=2&&el.duration>0){resolve();return;}
+        if(performance.now()>limit){reject(Error('Реплика '+name+' не воспроизводится'));return;}requestAnimationFrame(check);}
+      check();
+    }),key);
+  };
+  await speaking('arrival');
+  await page.screenshot({path:'docs/screenshots/night-market-start.png'});
   await move(['d','w'],900);await inspect();
-  assert.match(await page.locator('#night-hint').innerText(),/городская печать/);
+  assert.match(await page.locator('#night-hint').innerText(),/светлячок/);
+  await speaking('crate');
+  await move(['d'],805);await inspect();
+  assert.match(await page.locator('#night-hint').innerText(),/Луч закреплён/);
+  await page.screenshot({path:'docs/screenshots/night-beam.png'});
+  await move(['d'],1042);await move(['s'],1094);await inspect();
+  assert.match(await page.locator('#night-hint').innerText(),/Догоните вагонетку/);
+  await speaking('chase');
+  await move(['d'],1458);await page.clock.runFor(750);await inspect();
+  assert.match(await page.locator('#night-hint').innerText(),/городской печатью/);
   await page.screenshot({path:'docs/screenshots/night-park.png'});
+  await move(['w'],1090);await move(['d'],1850);
+  await page.screenshot({path:'docs/screenshots/night-canal.png'});
+  await move(['d'],1670);await inspect();
+  assert.match(await page.locator('#night-hint').innerText(),/Низкая нота/);
+  await move(['d'],1460);await move(['s'],1250);await inspect();
+  const fight=async coop=>{
+    let x=coop?46:45,z=coop?0:3;
+    async function go(tx,tz){
+      if(Math.abs(tx-x)>.01)await move([tx>x?'d':'a'],Math.round(Math.abs(tx-x)/4.8*1000));
+      if(Math.abs(tz-z)>.01)await move([tz>z?'s':'w'],Math.round(Math.abs(tz-z)/4.8*1000));
+      x=tx;z=tz;
+    }
+    for(const [round,[tx,tz]] of [[49,0],[51,-1.4],[49,0]].entries()){
+      await go(tx,tz);
+      assert.match(await page.locator('#night-hint').innerText(),/втягивает воздух/);
+      if(!round&&!coop)await page.screenshot({path:'docs/screenshots/night-devourer.png'});
+      if(coop){await go(tx,2.4);}else{await go(47.5,2.8);}
+      await page.clock.runFor(1900);
+      assert.match(await page.locator('#night-hint').innerText(),/Рога застряли/);
+      await page.keyboard.press(coop?'l':'g');await page.clock.runFor(80);
+      if(round<2){
+        assert.match(await page.locator('#night-stats').innerText(),new RegExp((round+1)+'/3'));
+        await page.clock.runFor(1200);
+      }
+    }
+    assert.match(await page.locator('#night-hint').innerText(),/башне/);
+    await page.clock.runFor(1800);
+    if(!coop){await go(53,0);await page.screenshot({path:'docs/screenshots/night-quay.png'});}
+    await go(55,0);
+    if(coop){await move(['ArrowRight'],1560);await move(['ArrowUp'],580);}
+    await inspect();await walkPassage(page,coop?2:1,22,-2,2);
+  };
+  await speaking('monster');
+  await fight(false);
+  assert.match(await page.locator('#night-title').innerText(),/Последний поезд/);
   await page.keyboard.press('Escape');
   assert.ok(await page.locator('#menu').isVisible());
+  await page.locator('#night-launch').click();await page.locator('#night-coop').click();
+  await move(['d','w'],900);await inspect();await move(['d'],805);
+  await move(['ArrowRight'],2290);await move(['ArrowDown'],315);
+  await page.keyboard.press('l');await page.clock.runFor(40);
+  assert.match(await page.locator('#night-hint').innerText(),/держи «Действие»/);
+  await page.keyboard.down('l');await page.clock.runFor(40);
+  assert.match(await page.locator('#night-subtitle').innerText(),/Рычаг у меня/);
+  await page.keyboard.down('g');await page.clock.runFor(40);
+  await page.keyboard.up('l');await page.keyboard.up('g');
+  assert.match(await page.locator('#night-hint').innerText(),/Догоните вагонетку/);
+  await page.keyboard.press('Escape');
+  await page.evaluate(()=>localStorage.setItem('sausage-cats-night-v1',JSON.stringify({district:0,marketStage:6,count:2})));
+  await page.locator('#night-launch').click();await page.locator('#night-resume').click();
+  await fight(true);
+  assert.match(await page.locator('#night-title').innerText(),/Последний поезд/);
+  await page.keyboard.press('Escape');
   await mobile.locator('#night-launch').tap();await mobile.locator('#night-coop').tap();
   assert.equal(await mobile.locator('#night-touch > div').count(),2);
   assert.ok(await mobile.getByRole('button',{name:'2P Прыжок'}).isVisible());
+  assert.ok(await mobile.getByRole('button',{name:'2P Выстрел'}).isVisible());
   await mobile.screenshot({path:'docs/screenshots/night-coop.png'});
   await page.evaluate(()=>localStorage.setItem('sausage-cats-night-v1',JSON.stringify({district:1,count:2})));
   await page.locator('#night-launch').click();await page.locator('#night-resume').click();
@@ -119,6 +217,36 @@ async function checkNight(page,mobile){
     await page.evaluate(saved=>localStorage.setItem('sausage-cats-night-v1',JSON.stringify(saved)),checkpoint);
     await page.locator('#night-launch').click();await page.locator('#night-resume').click();
   };
+  for(const count of [1,2]){
+    await loadNight({district:1,count});await speaking('whistle');
+    if(count===2)await page.keyboard.down('l');
+    await move(['d'],1100);
+    for(const ms of [1660,1250,800]){
+      await page.keyboard.down('d');await page.keyboard.press('f');await page.clock.runFor(ms);await page.keyboard.up('d');
+    }
+    if(count===1)await page.screenshot({path:'docs/screenshots/night-train-chase.png'});
+    await inspect();await speaking('spark');
+    assert.match(await page.locator('#night-stats').innerText(),/РОБОКРЫСА · 3/);
+    if(count===1)await page.screenshot({path:'docs/screenshots/night-roborat.png'});
+    await page.keyboard.down('t');await page.clock.runFor(1300);await page.keyboard.press('f');await page.clock.runFor(1700);
+    assert.match(await page.locator('#night-stats').innerText(),/РОБОКРЫСА · 2/);
+    await page.clock.runFor(1900);await speaking('magnet');await move(['d'],410);await page.clock.runFor(2650);
+    assert.match(await page.locator('#night-stats').innerText(),/РОБОКРЫСА · 1/);
+    await page.clock.runFor(4900);await page.keyboard.up('t');if(count===2)await page.keyboard.up('l');
+    await speaking('ledger');
+    await move(['d'],410);
+    if(count===2)await move(['ArrowRight'],1140);
+    await inspect();await walkPassage(page,count,20,0,0);assert.match(await page.locator('#night-title').innerText(),/Таймс-сквер/);
+    await page.keyboard.press('Escape');
+  }
+  await loadNight({district:8,count:1,ally:'rat'});
+  await move(['d'],835);await inspect();
+  assert.match(await page.locator('#night-hint').innerText(),/Тёмный король.*3 ♥/);
+  await move(['d'],1710);
+  await page.screenshot({path:'docs/screenshots/night-boss.png'});
+  await move(['t'],8500);
+  assert.match(await page.locator('#night-hint').innerText(),/Корона погасла/);
+  await page.keyboard.press('Escape');
   await loadNight({district:6,count:1,ally:'rat'});
   await move(['d','w'],885);await inspect();
   await move(['d'],1042);await move(['s'],1250);await inspect();
@@ -150,6 +278,37 @@ async function checkNight(page,mobile){
   assert.match(await page.locator('#night-keyline').innerText(),/V лапка/);
   await page.reload();await page.locator('#night-launch').click();
   assert.match(await page.locator('#night-keyline').innerText(),/V лапка/);
+  await page.getByRole('button',{name:'Гардероб 3D'}).click();
+  await page.getByRole('button',{name:'Лунный пилот',exact:true}).first().click();
+  assert.equal(await page.getByRole('button',{name:'Лунный пилот',exact:true}).first().getAttribute('aria-pressed'),'true');
+  await page.screenshot({path:'docs/screenshots/night-wardrobe.png'});
+  await page.reload();await page.locator('#night-launch').click();await page.getByRole('button',{name:'Гардероб 3D'}).click();
+  assert.equal(await page.getByRole('button',{name:'Лунный пилот',exact:true}).first().getAttribute('aria-pressed'),'true');
+  await page.getByRole('button',{name:'Световые заезды',exact:true}).click();
+  await page.screenshot({path:'docs/screenshots/night-command.png'});
+  const storySave=await page.evaluate(()=>localStorage.getItem('sausage-cats-night-v1'));
+  await page.getByRole('button',{name:/Витрины и фонари/}).click();
+  await page.clock.runFor(40);
+  await page.screenshot({path:'docs/screenshots/night-trial.png'});
+  for(const [key,duration] of [['d',417],['w',625],['d',417],['s',1042],['d',625],['w',625],['d',625],['s',833],['d',833],['w',1250],['d',833],['s',833]])await move([key],duration);
+  assert.match(await page.locator('#night-stats').innerText(),/6 \/ 6/);
+  await move(['d'],417);await move(['w'],208);await page.clock.runFor(40);
+  assert.match(await page.locator('#night-question').innerText(),/Новый рекорд/);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('sausage-cats-night-v1')),storySave);
+  assert.ok(await page.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-night-records-v1'))['0:1']>0));
+  const voice=await browser.newPage();listen(voice);
+  await voice.addInitScript(()=>{
+    window.nightSpeech=[];
+    Object.defineProperty(window,'speechSynthesis',{value:{getVoices:()=>[{lang:'ru-RU',localService:true}],speak:utterance=>window.nightSpeech.push(utterance.text),cancel:()=>{},addEventListener:()=>{}}});
+    window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
+  });
+  await voice.goto(url);await voice.locator('#night-launch').click();await voice.locator('#night-solo').click();
+  assert.match(await voice.locator('#night-voice').innerText(),/персонажи/);
+  assert.equal(await voice.evaluate(()=>window.nightSpeech.length),0);
+  await voice.locator('#night-voice').click();
+  assert.match(await voice.evaluate(()=>window.nightSpeech.at(-1)),/куда уходит свет/);
+  await voice.getByRole('button',{name:'Повторить подсказку'}).click();
+  assert.equal(await voice.evaluate(()=>window.nightSpeech.length),2);
   const unavailable=await browser.newPage();listen(unavailable);
   await unavailable.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...args){return kind==='webgl2'?null:original.call(this,kind,...args);};});
   await unavailable.goto(url);await unavailable.locator('#night-launch').click();
@@ -157,14 +316,146 @@ async function checkNight(page,mobile){
   await unavailable.getByRole('button',{name:'Новая игра'}).click();assert.ok(await unavailable.locator('#world').isVisible());
   const offline=await browser.newPage();listen(offline);await offline.context().setOffline(true);await offline.goto(pathToFileURL(resolve('dist/index.html')).href);
   await offline.locator('#night-launch').click();await offline.locator('#night-solo').click();assert.ok(await offline.locator('#night-world').isVisible());
+  await offline.waitForFunction(()=>{const clip=document.querySelector('#night-dialogue-audio');return clip.src.startsWith('data:audio/mpeg;base64,')&&clip.currentTime>.1&&!clip.paused;});
+  await offline.keyboard.press('Escape');
+  await offline.evaluate(()=>localStorage.setItem('sausage-cats-night-v1',JSON.stringify({district:1,count:1})));
+  await offline.locator('#night-launch').click();await offline.locator('#night-resume').click();
+  await offline.waitForFunction(()=>{const clip=document.querySelector('#night-dialogue-audio');return document.querySelector('#night-subtitle').textContent.startsWith('Робокрыса')&&clip.src.startsWith('data:audio/mpeg;base64,')&&clip.currentTime>.1;});
   assert.deepEqual(errors,[]);
-  console.log('3D smoke passed: WebGL, keyboard interaction, mobile co-op, saved side view, museum, both epilogues, city map, 2D fallback, offline.');
+  console.log('3D smoke passed: WebGL, complete time trial, separate records, co-op, ranged final fight, wardrobe, speech UI, museum, epilogues, 2D fallback, offline.');
+}
+async function checkSquare(){
+  const page=await browser.newPage({viewport:{width:1280,height:800}});listen(page);
+  await page.goto(url);await page.clock.install();
+  const hold=async(keys,ms)=>{
+    for(const key of keys)await page.keyboard.down(key);
+    await page.clock.runFor(ms);
+    for(const key of keys)await page.keyboard.up(key);
+  };
+  const act=async(key='g')=>{await page.keyboard.press(key);await page.clock.runFor(40);};
+  const voice=async key=>{
+    await page.waitForFunction(name=>{
+      const a=document.querySelector('#night-dialogue-audio');
+      return a.src.endsWith('/'+name+'.mp3')&&a.readyState>=2&&!a.paused;
+    },key);
+  };
+  for(const count of [1,2])for(const ally of ['rat','pigeon']){
+    const rat=ally==='rat',two=count===2,forward=two?['d','ArrowRight']:['d'];
+    const depth=rat?'w':'s';
+    await page.evaluate(n=>localStorage.setItem('sausage-cats-night-v1',JSON.stringify({district:2,count:n})),count);
+    await page.locator('#night-launch').click();await page.locator('#night-resume').click();
+    await hold(['d'],833);await hold([depth],625);await voice(rat?'cableOffer':'skyOffer');await act();
+    await voice(rat?'circuit':'airMail');
+    if(rat){
+      await hold(['d'],625);
+      if(two){
+        await hold(['ArrowRight'],1292);await hold(['ArrowUp'],146);
+        await act('l');assert.match(await page.locator('#night-hint').innerText(),/контакта/);
+        await page.keyboard.down('g');await act('l');await page.keyboard.up('g');
+        await hold(['ArrowUp'],625);
+      }else{await act();await hold(['s'],625);await act();await hold(['w'],625);}
+      await voice('meter');
+      await hold(forward,1042);
+      for(const key of forward)await page.keyboard.down(key);
+      await page.keyboard.press('f');if(two)await page.keyboard.press('k');
+      await page.clock.runFor(790);
+      for(const key of forward)await page.keyboard.up(key);
+      if(!two)await page.screenshot({path:'docs/screenshots/night-square-cable.png'});
+      await hold(forward,962);
+    }else{
+      await hold(['d'],1190);
+      if(two){await hold(['ArrowRight'],1858);await hold(['ArrowDown'],479);}
+      for(const key of forward)await page.keyboard.down(key);
+      for(const ms of [475,558,600]){
+        await page.keyboard.press('f');if(two)await page.keyboard.press('k');
+        await page.clock.runFor(ms);
+        if(two&&ms===475)await page.screenshot({path:'docs/screenshots/night-square-airmail.png'});
+      }
+      for(const key of forward)await page.keyboard.up(key);
+      await voice('mailbox');
+      await hold(forward,618);
+    }
+    await act();await voice(rat?'wireClue':'postClue');
+    assert.match(await page.locator('#night-stats').innerText(),/УЛИКА ПОЛУЧЕНА/);
+    await hold(forward,958);await hold(rat?(two?['s','ArrowDown']:['s']):(two?['w','ArrowUp']:['w']),625);
+    await act();await walkPassage(page,count,24,3,-3);assert.match(await page.locator('#night-title').innerText(),/Канализация/);
+    const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-night-v1')));
+    assert.equal(saved.ally,ally);assert.equal(saved.district,3);
+    await page.keyboard.press('Escape');
+  }
+  await page.context().setOffline(true);
+  await page.goto(pathToFileURL(resolve('dist/index.html')).href);
+  await page.evaluate(()=>localStorage.setItem('sausage-cats-night-v1',JSON.stringify({district:2,count:1,ally:'pigeon',squareStage:3})));
+  await page.locator('#night-launch').click();await page.locator('#night-resume').click();
+  await page.waitForFunction(()=>{const a=document.querySelector('#night-dialogue-audio');return a.src.startsWith('data:audio/mpeg;base64,')&&a.currentTime>.1&&!a.paused;});
+  assert.match(await page.locator('#night-subtitle').innerText(),/Голубь.*почта/);
+  await page.close();assert.deepEqual(errors,[]);console.log('Times Square: both routes cleared solo and in co-op, dialogue and ally persistence verified.');
+}
+async function checkSewer(){
+  const p=await browser.newPage({viewport:{width:1280,height:800}});listen(p);
+  await p.goto(url);await p.clock.install();
+  const hint=()=>p.locator('#night-hint').innerText();
+  const move=async(key,ms)=>{await p.keyboard.down(key);await p.clock.runFor(ms);await p.keyboard.up(key);};
+  const act=async()=>{await p.keyboard.press('g');await p.clock.runFor(34);};
+  const voice=async key=>p.waitForFunction(k=>{const a=document.querySelector('#night-dialogue-audio');return a.src.endsWith('/'+k+'.mp3')&&a.readyState>=2&&!a.paused;},key);
+  const load=async saved=>{
+    await p.evaluate(s=>localStorage.setItem('sausage-cats-night-v1',JSON.stringify(s)),saved);
+    await p.locator('#night-launch').click();await p.locator('#night-resume').click();
+  };
+  for(const count of [1,2]){
+    await load({district:3,count,ally:'rat'});await voice('drainEntry');
+    await move('d',833);await move('w',625);await act();await voice('priming');
+    if(count===1){
+      await move('s',1520);await move('d',1250);await move('w',210);await act();
+      assert.match(await hint(),/Течение толкает/);
+      await move('d',2292);await move('w',1570);await act();
+    }else{
+      await move('ArrowDown',760);await move('ArrowRight',1917);await move('ArrowUp',220);
+      await p.keyboard.down('l');
+      await move('w',300);await move('d',3542);await move('s',270);await act();
+      await p.keyboard.up('l');
+    }
+    assert.match(await hint(),/манометру/);
+    await move('s',2000);await move('d',2292);await move('w',270);
+    for(let i=0;i<12&&(await hint()).includes('манометру');i++){await act();await p.clock.runFor(180);}
+    assert.match(await hint(),/машинный зал/);
+    await move('w',690);await move('d',2292);await act();await voice('wake');
+    assert.match(await p.locator('#night-stats').innerText(),/КРОКОДИЛ/);
+    if(count===1)await p.screenshot({path:'docs/screenshots/night-crocodile.png'});
+    await p.clock.runFor(1330);await p.keyboard.press('f');if(count===2)await p.keyboard.press('k');
+    await p.clock.runFor(1030);
+    if(count===2){await p.keyboard.down('g');await p.keyboard.down('l');}
+    else await act();
+    await p.clock.runFor(100);assert.match(await hint(),/1\/3/);
+    if(count===1){await move('d',417);await move('s',1042);}
+    await p.clock.runFor(count===1?2270:3720);await voice('jet');
+    if(count===2)await p.screenshot({path:'docs/screenshots/night-sewer-coop.png'});
+    await p.clock.runFor(2210);if(count===1)await act();
+    await p.clock.runFor(100);assert.match(await hint(),/2\/3/);
+    if(count===1){await move('a',417);await move('w',1042);}
+    await p.clock.runFor(count===1?4520:5980);
+    if(count===1)await act();else{await p.keyboard.up('g');await p.keyboard.up('l');}
+    await voice('release');await move('d',2708);await move('s',521);
+    if(count===2){await move('ArrowRight',2292);await move('ArrowUp',521);}
+    await act();assert.match(await p.locator('#night-title').innerText(),/Бруклинский мост/);
+    await p.keyboard.press('Escape');
+  }
+  for(const [district,d,z1,z2] of [[4,24,0,0],[5,22,0,0],[6,20,-3,3],[7,26,3,-3],[8,24,0,0]]){
+    await load({district,count:1,ally:'rat',passageFor:district});
+    await walkPassage(p,1,d,z1,z2);
+    if(district===8){assert.ok(await p.getByRole('button',{name:'Вернуть свет городу'}).isVisible());}
+    else assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-night-v1')).district),district+1);
+    await p.keyboard.press('Escape');
+  }
+  await p.close();assert.deepEqual(errors,[]);console.log('Sewer solo/co-op, both attacks, Russian voice and late-game passages passed.');
 }
 try{
   const {page,mobile}=await checkMenus();
   assert.deepEqual(errors,[]);
   console.log('Menu version passed: desktop, narrow touch viewport, offline; menu screenshots saved.');
-  if(process.argv.includes('--night-only'))await checkNight(page,mobile);
+  if(process.argv.includes('--sewer-only'))await checkSewer();
+  else if(process.argv.includes('--square-only'))await checkSquare();
+  else if(process.argv.includes('--night-only')){await checkNight(page,mobile);await checkSquare();await checkSewer();}
   else if(!process.argv.includes('--menu-only'))await checkGameplay(page,mobile);
 }finally{await browser.close();}
 

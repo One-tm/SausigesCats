@@ -1,7 +1,8 @@
+import {makeNightVoice} from './night-voice.js';
 import {HUNTS,clueFeedback} from './hunts.js';
 import {secretLayout} from './districts.js';
 import {whenCostumesReady} from './art.js';
-import {CASES,caseMarker,endingText,theories,validTheory} from './story.js';
+import {NIGHT_LOG,CASES,caseMarker,endingText,theories,validTheory} from './story.js';
 import {assignPads,mapPad,readPads} from './gamepad.js';
 import {ACTIONS,collect,END,KEY_DEFAULTS,LEVELS,loadSave,persist,SKINS} from './data.js';
 import {createGame,step} from './engine.js';
@@ -12,9 +13,9 @@ import {wireNight} from './night-ui.js';
 
 const el=id=>document.getElementById(id), dialog=el('dialog'), body=el('panel-body'), canvas=el('world');
 el('game-version').textContent=`Версия ${GAME_VERSION}`;
-const night=wireNight();
 let storage;try{storage=window.localStorage;}catch{}
 const save=loadSave(storage), audio=new GameAudio(save), ctx=canvas.getContext('2d');
+const night=wireNight(audio);
 const names={left:'Влево',right:'Вправо',jump:'Прыжок',use:'Действие',attack:'Лапка',special:'Магия',dash:'Рывок'};
 const held=new Set(), edges=new Set(), touch=[new Set(),new Set()], touchEdges=[new Set(),new Set()], previousPads=[{},{}];
 let game=null,activePanel=null,padSlots=[null,null],padSnapshot=[],menuPad={},selectPlayer=0,rebind=null,toastTimer=0,last=performance.now(),accum=0,view,focusBefore;
@@ -65,6 +66,15 @@ function show(name){
     body.append(button('Убрать в досье',close,'action-button primary'));
   }
   if(name==='journal'){
+    const current=game && !game.free ? {index:game.index,checkpoint:game.checkpoint===1410} : save.run;
+    for(const [index,entry] of NIGHT_LOG.entries()){
+      const passed=save.levels.includes(index), active=current?.index===index;
+      if(!active&&!passed)continue;
+      const card=section('case-card log-entry'), heading=document.createElement('strong');
+      heading.textContent=entry.title;card.append(heading,paragraph(entry.opening));
+      if(passed||active&&current.checkpoint)card.append(paragraph(entry.reply));
+      body.append(card);
+    }
     body.append(paragraph('Изучайте терминалы ▤ и показания противников. Записи сохраняются между главами.'));
     if(save.huntNotes.length||save.secrets.length){
       const hints=section('case-grid');for(const [index,hunt] of HUNTS.entries()){
@@ -109,14 +119,21 @@ function checkpoint(){if(!game||game.free)return;save.run={count:game.count,inde
 function start(count,index=0,free=false,flag=false){
   close();game=createGame(save,count,index,free,flag);el('menu').hidden=true;el('play').hidden=false;el('map').hidden=!free;el('stage').classList.toggle('coop',count===2);clearInput();el('toast').hidden=true;clearTimeout(toastTimer);view=undefined;touchButtons(count);checkpoint();el('pause').focus();audio.set(musicTrack(game));
   sync();
+  if(!free)showLog(flag);
 }
-function back(){close();if(game&&!game.complete)checkpoint();game=null;el('play').hidden=true;el('menu').hidden=false;clearInput();audio.set('menu');refresh();document.querySelector('[data-action=new]').focus();}
-function toast(text){if(!text)return;const node=el('toast');node.textContent=text;node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{node.hidden=true;},4300);}
+function showLog(atFlag){
+  const entry=NIGHT_LOG[game.index], node=el('toast');
+  toast(atFlag?entry.reply:entry.opening,9000);
+  node.classList.add('field-log');
+  node.dataset.heading=(atFlag?'Мая на связи':'Ночная смена')+'  /  '+entry.title;
+}
+function back(){radioVoice.stop();close();if(game&&!game.complete)checkpoint();game=null;el('play').hidden=true;el('menu').hidden=false;clearInput();audio.set('menu');refresh();document.querySelector('[data-action=new]').focus();}
+function toast(text,duration=4300,radio=false){if(!text)return;const node=el('toast');node.classList.remove('field-log');node.classList.toggle('radio',radio);node.textContent=text;node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{node.hidden=true;},duration);}
 function sync(){
   const boss=game.boss,lead=game.players.find(player=>player.hp)||game.players[0], furthest=Math.max(...game.players.map(player=>player.x));
   el('chapter').textContent=game.room?'СЕКРЕТНАЯ КОМНАТА':game.free?'СВОБОДНЫЙ ГОРОД':`ГЛАВА ${String(game.index+1).padStart(2,'0')} / ${LEVELS.length}`;
   el('place').textContent=game.room?game.room.layout.name:game.level.name;
-  el('stats').textContent=`${game.players.map(player=>`${game.count===2?`${player.id+1}P `:''}${player.hp} ♥`).join(' · ')}  |  ${game.snacks} 🥓${game.key?'  ⚿':''}`;
+  el('stats').textContent=`${game.players.map(player=>`${game.count===2?`${player.id+1}P `:''}${player.hp} ♥`).join(' · ')}  |  ${game.snacks} 🥓 · ◈ ${game.beacons}/3${game.key?'  ⚿':''}`;
   let objective=game.layout.hint;
   if(game.room){const room=game.room,task=room.layout;objective=room.got?'Сокровище найдено. Действие у двери слева — выход.':room.ready&&task.kind!=='climb'?'Сундук открыт! Подойдите и нажмите «Действие».':task.hint+(room.progress.length?(' · '+room.progress.length+'/'+task.nodes.length):'');}
   else if(game.free)objective='Город открыт · ищите записки и следы Хранителя';
@@ -157,16 +174,18 @@ function inputs(consume){
     }));if(consume)previousPads[id]=padState;return result;
   });
 }
+const radioVoice=makeNightVoice(window.speechSynthesis,window.SpeechSynthesisUtterance);
 function events(){
   for(const event of game.events.splice(0)){
-    audio.play(event.type);toast(event.text);
-    if(event.type==='checkpoint')checkpoint();
+    audio.play(event.type);toast(event.text,event.type==='broadcast'?10000:4300,event.type==='broadcast');
+    if(event.type==='broadcast'&&!save.muted&&save.sfx>0)radioVoice.say(event.text,{repeat:true});
+    if(event.type==='checkpoint'){checkpoint();if(!game.free)showLog(true);}
     if(['evidence','deduction','riddle'].includes(event.type)){write();show(event.type);}
     if(['found','cleared','passage'].includes(event.type))write();
     if(event.type==='found')show('relic');
     if(event.type==='victory'){collect(save.evidence,8);save.run=null;write();refresh();show('win');}
   }
-  if(game.exit){if(game.free)show('map');else{collect(save.levels,game.index);const count=game.count,index=game.index;start(count,index+1);toast(LEVELS[index+1].tag);}game.exit=false;}
+  if(game.exit){if(game.free)show('map');else{collect(save.levels,game.index);const count=game.count,index=game.index;start(count,index+1);}game.exit=false;}
 }
 function draw(){
   const width=canvas.clientWidth,height=canvas.clientHeight;if(!width||!height)return;
@@ -212,7 +231,7 @@ document.addEventListener('keyup',event=>held.delete(event.code));window.addEven
 document.addEventListener('pointerdown',()=>audio.init(),{capture:true});document.addEventListener('keydown',()=>audio.init(),{capture:true});
 dialog.addEventListener('close',()=>{activePanel=null;rebind=null;clearInput();if(game?.complete&&!el('play').hidden)back();else if(!game&&focusBefore?.offsetParent)focusBefore.focus();});
 el('journal').onclick=()=>show('journal');el('close').onclick=close;el('pause').onclick=()=>show(game.complete?'win':'pause');el('map').onclick=()=>show('map');
-el('sound').onclick=()=>{save.muted=!save.muted;audio.update();write();refresh();};
+el('sound').onclick=()=>{save.muted=!save.muted;if(save.muted)radioVoice.stop();audio.update();write();refresh();};
 for(const item of document.querySelectorAll('[data-panel]'))item.onclick=()=>show(item.dataset.panel);
 for(const item of document.querySelectorAll('[data-action]'))item.onclick=()=>{const action=item.dataset.action;if(action==='city')show('city');else if(action==='continue'&&save.run)start(save.run.count,save.run.index,false,save.run.checkpoint);else if(action==='new'||action==='coop'){if(save.run)show('restart');else newAdventure(action==='coop'?2:1);}};
 refresh();requestAnimationFrame(loop);

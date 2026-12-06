@@ -30,7 +30,7 @@ export function musicTrack(game){
 
 const musicTracks={menu:'pop',pop:'pop',secret:'eerie',eerie:'eerie',heavy:'heavy',phase:'hard',victory:'pop'};
 const midiHz=midi=>440*2**((midi-69)/12);
-const effects={jump:[57,67],meow:[73,79,67],coin:[79,86],pickup:[67,74,81],paw:[51,38],hit:[52,64],magic:[48,64,76],dash:[69,52],hurt:[50,42],secret:[64,68,76],found:[67,72,76,84],gate:[55,60,67],checkpoint:[67,72],warn:[44,46],cleared:[60,64,67,72],phase:[45,52,57,69],victory:[67,72,76,79,84]};
+const effects={inhale:[38,41,45],bellLow:[48,55],bellHigh:[76,83],signal:[74,81,86],broadcast:[74,81,86,90,93],jump:[57,67],meow:[73,79,67],coin:[79,86],pickup:[67,74,81],paw:[51,38],hit:[52,64],magic:[48,64,76],dash:[69,52],hurt:[50,42],secret:[64,68,76],found:[67,72,76,84],gate:[55,60,67],checkpoint:[67,72],warn:[44,46],cleared:[60,64,67,72],phase:[45,52,57,69],victory:[67,72,76,79,84]};
 export class GameAudio{
   constructor(save){this.save=save;this.track='menu';this.beat=0;this.next=0;}
   async init(){try{if(!this.ctx){this.ctx=new AudioContext();this.music=this.ctx.createGain();this.sfx=this.ctx.createGain();this.music.connect(this.ctx.destination);this.sfx.connect(this.ctx.destination);this.update();}if(this.ctx.state==='suspended')await this.ctx.resume();}catch{}}
@@ -59,6 +59,39 @@ export class GameAudio{
     env.connect(dest);osc.start(start);osc.stop(start+duration+.02);
   }
   play(kind){if(!this.ctx||this.ctx.state!=='running'||!effects[kind])return;effects[kind].forEach((note,index)=>this.note(note,this.ctx.currentTime+index*.064,kind==='meow'?.145:.13,.21,kind==='paw'?'triangle':'sine',this.sfx,kind==='meow'?note-4:note));}
+  stopVoice(){
+    if(!this.voiceGain)return;
+    const bus=this.voiceGain;
+    this.voiceGain=null;
+    bus.gain.setTargetAtTime(0,this.ctx.currentTime,.012);
+    setTimeout(()=>bus.disconnect(),80);
+  }
+  cartoonVoice(text){
+    if(!text||!this.ctx||this.ctx.state!=='running')return false;
+    this.stopVoice();
+    const raccoon=text.startsWith('Енот:'), quick=text.startsWith('Шустрик:');
+    const base=raccoon?144:quick?285:230;
+    const phrase=raccoon?[[0,.23,.94],[.30,.46,.86]]:quick?[[0,.12,1],[.16,.14,1.18],[.36,.26,1.07]]:[[0,.26,1],[.32,.33,1.12]];
+    const bus=this.ctx.createGain();bus.connect(this.sfx);this.voiceGain=bus;
+    for(const [offset,length,accent] of phrase){
+      const t=this.ctx.currentTime+.012+offset;
+      const throat=this.ctx.createOscillator(),mouth=this.ctx.createBiquadFilter(),env=this.ctx.createGain();
+      throat.type='sawtooth';
+      throat.frequency.setValueAtTime(base*accent*.86,t);
+      throat.frequency.exponentialRampToValueAtTime(base*accent*1.3,t+length*.34);
+      throat.frequency.exponentialRampToValueAtTime(base*accent*(text.includes('?')?1.16:.72),t+length);
+      mouth.type='bandpass';mouth.Q.value=2.4;
+      mouth.frequency.setValueAtTime(base*2.5,t);
+      mouth.frequency.exponentialRampToValueAtTime(base*6.4,t+length*.45);
+      mouth.frequency.exponentialRampToValueAtTime(base*2.8,t+length);
+      env.gain.setValueAtTime(.001,t);env.gain.exponentialRampToValueAtTime(.55,t+.035);
+      env.gain.exponentialRampToValueAtTime(.001,t+length);
+      throat.connect(mouth);mouth.connect(env);env.connect(bus);
+      throat.onended=()=>{throat.disconnect();mouth.disconnect();env.disconnect();};
+      throat.start(t);throat.stop(t+length+.01);
+    }
+    return true;
+  }
   noise(start,duration,volume,cutoff,dest){
     if(!this.noiseBuffer){
       const rate=this.ctx.sampleRate;

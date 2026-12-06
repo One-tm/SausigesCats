@@ -1,14 +1,50 @@
-import {NIGHT_LATER,NIGHT_LATER_STORY,NIGHT_MYSTERY,NIGHT_CACHES,nightEpilogue} from './night-campaign.js';
+import {PASSAGES,stepPassage} from './passages.js';
+import {SEWER_POINTS,sewerHint,sewerFlow,stepSewer} from './sewer.js';
+import {squareHint,stepSquare} from './square.js';
+import {newMetro,placeOnTrain,metroHint,stepMetro} from './metro.js';
+import {newDevourer,stepDevourer,devourerHint} from './market-devourer.js';
+import {NIGHT_LATER,NIGHT_LATER_STORY,NIGHT_MYSTERY,NIGHT_CACHES,NIGHT_RIVALS,NIGHT_TRIALS,nightEpilogue} from './night-campaign.js';
+
+export const NIGHT_MARKET={crate:{x:6,z:-3},lamp:{x:9,z:-2.7},latch:{x:14,z:2.2},stop:21,low:{x:38,z:-3},high:{x:45,z:3}};
 
 export const NIGHT_DISTRICTS=[
-  {name:'Центральный парк',mode:'depth',length:24,depth:5,spots:[{x:6,z:-3,kind:'crate'},{x:13,z:3,kind:'raccoon'}],exit:{x:22,z:0},gaps:[],ledges:[]},
+  {name:'Ночной рынок',mode:'depth',length:24,depth:5,spots:[{...NIGHT_MARKET.crate,kind:'crate'}],exit:{x:22,z:0},gaps:[],ledges:[]},
   {name:'Последний поезд',mode:'side',length:32,depth:0,spots:[{x:26,z:0,kind:'rat'}],exit:{x:30,z:0},gaps:[[8,10],[16,18],[22,24]],ledges:[{x:9,y:.55,w:1},{x:17,y:.8,w:1},{x:23,y:.55,w:1}]},
   {name:'Таймс-сквер',mode:'depth',length:29,depth:6,spots:[{x:6,z:-3,kind:'rat'},{x:6,z:3,kind:'pigeon'}],exit:{x:27,z:0},gaps:[[12,19]],ledges:[{x:15.5,z:-3,y:0,w:7,d:2.5,ally:'rat'},{x:12.8,z:3,y:.45,w:1.6,d:2,ally:'pigeon'},{x:15.5,z:3,y:1.1,w:1.45,d:2,ally:'pigeon'},{x:18.2,z:3,y:.55,w:1.6,d:2,ally:'pigeon'}]},
   ...NIGHT_LATER
 ];
 
+const marketQuay={...NIGHT_DISTRICTS[0],length:58,exit:{x:55,z:0},gaps:[[29,35]],ledges:[
+  {x:32,z:-3,y:0,w:6.5,d:1.5},{x:30.5,z:2.3,y:.42,w:1.65,d:2},{x:33.4,z:2,y:.83,w:1.75,d:2}
+]};
+export function marketMoth(time){
+  const beat=time%5;
+  return {x:32.6,z:2.1,y:beat<2?2.75:beat<3?2.75-(beat-2)*1.8:beat<4?.95:.95+(beat-4)*1.8,warning:beat>=1&&beat<2};
+}
+const expanded=PASSAGES.map((part,i)=>{
+  if(!part)return null;
+  const base=NIGHT_DISTRICTS[i],end=part[2];
+  return {...base,name:part[0],length:end+2,spots:[],exit:{x:end,z:0},
+    gaps:[[end*.46,end*.46+2.1]],ledges:base.depth?[{x:end*.46+1.05,z:-3,y:0,w:2.3,d:1.6}]:[]};
+});
+const pumpHall={...NIGHT_DISTRICTS[3],length:64,spots:[],exit:{x:61,z:0},ledges:[]};
+export function nightDistrict(scene){
+  if(scene.passage)return expanded[scene.district];
+  if(!scene.free&&scene.district===3)return pumpHall;
+  return scene.district===0&&!scene.free?marketQuay:NIGHT_DISTRICTS[scene.district];
+}
+function enterPassage(scene,stamps=0){
+  scene.passage=true;scene.stamps=stamps;scene.message='';scene.boss=null;scene.shots=[];
+  scene.players.forEach((p,i)=>Object.assign(p,{x:1+i*.5,z:0,y:0,vy:0,jumps:0,hurt:0,dashTime:0,grounded:true}));
+}
+export function marketLine(scene){
+  if(scene.district!==0||scene.free)return null;
+  if(scene.progress===1)return scene.market.leverHeld?'lever':scene.market.beam?(scene.players.length===1?'lamp':'beam'):'crate';
+  if(scene.market.wrongBell)return 'wrong';
+  return ['arrival',null,'chase','cart','ticket','low','monster','gate'][scene.progress];
+}
 export const NIGHT_STORY=[
-  ['На ночном рынке пропали колбаски. Найдите ящик у зелёного фонаря.', 'Под колбасной бумагой — стекло, которое светится само. На ящике городская печать. Спросите Енота-повара.', 'Енот: «Я кормил ночную смену, вот и промолчал о подмене. Ящики увезли в метро». Соберитесь у выхода.'],
+  ['Искра: «На рынке темно, а ящик с нашим ужином светится!» Узнайте, куда уходит свет. Идите за золотой искрой и откройте ящик у дальнего ряда.'],
   ['Догоните последний поезд: перепрыгивайте провалы и осмотрите вагоны.', 'Робокрыса: «Печать настоящая. Но вагоны пустые. Я сохранила маршрут, пока его не стёрли». Соберитесь у выхода.'],
   ['Робокрыса у дальней стены откроет служебный лифт. Голубь у ближнего края проведёт по вывескам. Поговорите с одним из них.', 'Робокрыса: «Лифт поднят. Идите по настилу у дальней стены и заберите запись у ворот».', 'Голубь: «Я гасил рекламу ради гнёзд. Прыгайте по вывескам у ближнего края к записи у ворот».' ],
   ...NIGHT_LATER_STORY
@@ -21,16 +57,58 @@ export function newNight(count=1,checkpoint={}){
   const district=ending?0:legacy?3:savedDistrict;
   const ally=['rat','pigeon'].includes(checkpoint.ally)&&savedDistrict>=2?checkpoint.ally:savedDistrict>2?'pigeon':null;
   const secrets=Array.isArray(checkpoint.secrets)?[...new Set(checkpoint.secrets.filter(index=>Number.isInteger(index)&&NIGHT_CACHES[index]))]:[];
-  const players=Array.from({length:count===2?2:1},(_,index)=>({x:2+index*.8,z:NIGHT_DISTRICTS[district].depth?index*.7:0,y:0,vy:0,jumps:0,face:1,stride:0,hurt:0}));
-  return {district,players,ally,secrets,ending,free:!!ending,progress:0,modal:null,theory:0,message:legacy?'Запись найдена: свет уводили под землю.':'',boss:null,time:0};
+  const players=Array.from({length:count===2?2:1},(_,index)=>({x:2+index*.8,z:NIGHT_DISTRICTS[district].depth?index*.7:0,y:0,vy:0,jumps:0,face:1,stride:0,hurt:0,shotWait:0,hearts:3,dashTime:0,dashWait:0,airDash:false,dashX:0,dashZ:0,grounded:true}));
+  const arena=district===0&&!ending&&[6,7].includes(checkpoint.marketStage)?checkpoint.marketStage:0;
+  if(arena)players.forEach((cat,i)=>Object.assign(cat,{x:i?47.5:46,z:i?2.8:0}));
+  const scene={passage:false,stamps:0,district,players,ally,secrets,ending,free:!!ending,progress:district===2&&ally&&[0,1,2,3,4].includes(checkpoint.squareStage)?checkpoint.squareStage:arena,modal:null,theory:0,message:legacy?'Запись найдена: свет уводили под землю.':'',boss:null,shots:[],bursts:[],time:0,market:{devourer:arena===6?newDevourer():null,dawn:0,leverHeld:false,beam:false,latched:false,cart:NIGHT_MARKET.latch.x},metro:newMetro(district===1&&[1,2].includes(checkpoint.metroStage)?checkpoint.metroStage:0)};
+  scene.hydro={clock:0,hp:3,turn:0,targetZ:0,spent:false};
+  if(district===3&&!ending&&Number.isInteger(checkpoint.pumpStage)&&checkpoint.pumpStage>=1&&checkpoint.pumpStage<=6){
+    scene.progress=checkpoint.pumpStage;
+    const spawn=SEWER_POINTS[Math.min(4,scene.progress-1)];
+    players.forEach((p,i)=>Object.assign(p,{x:scene.progress>=5?(i?50:48):spawn.x,z:scene.progress>=5?(i?2.5:-2.5):spawn.z}));
+  }
+  if(scene.metro.stage)placeOnTrain(scene);
+  if(!ending&&checkpoint.passageFor===district&&PASSAGES[district])enterPassage(scene,[1,2].includes(checkpoint.stamps)?checkpoint.stamps:0);
+  return scene;
 }
 
-export function nightCheckpoint(scene){return {district:scene.ending?8:scene.district,ally:scene.ally,secrets:scene.secrets,ending:scene.ending};}
-export function nightCanExit(scene){return scene.free||(scene.district===2?!!scene.ally:scene.district!==8&&scene.progress===NIGHT_DISTRICTS[scene.district].spots.length);}
+export function newNightTrial(count,district){
+  const course=NIGHT_TRIALS[district];
+  if(!course)return null;
+  const scene=newNight(count,{district,ally:course.ally});
+  scene.free=true;
+  scene.trial={label:course.label,goal:course.target,finished:false,found:0,route:course.route.map(([x,z=0,y=.65])=>({x,z,y,picked:false}))};
+  return scene;
+}
+
+export function nightCheckpoint(scene){return {...(scene.passage?{passageFor:scene.district,stamps:scene.stamps}:{}),...(scene.district===3&&!scene.free?{pumpStage:scene.progress}:{}),...(scene.district===2&&!scene.free&&scene.ally?{squareStage:scene.progress}:{}),...(scene.district===1&&!scene.free&&scene.metro.stage?{metroStage:scene.metro.stage}:{}),...(scene.district===0&&!scene.free&&scene.progress>=6?{marketStage:scene.progress}:{}),district:scene.ending?8:scene.district,ally:scene.ally,secrets:scene.secrets,ending:scene.ending};}
+export function nightCanExit(scene){if(scene.passage)return scene.stamps===2;return scene.trial?scene.trial.found===scene.trial.route.length:scene.free||(!scene.boss?.hp&&(scene.district===0?scene.progress===7:scene.district===1?scene.metro.stage===2:scene.district===2?scene.progress===4:scene.district===3?scene.progress===6:scene.district!==8&&scene.progress===NIGHT_DISTRICTS[scene.district].spots.length));}
+export function nightSpokenHint(scene){return scene.boss?.hp?scene.boss.tag:nightHint(scene);}
+function nightMarketHint(scene){
+  if(scene.progress===0)return NIGHT_STORY[0][0];
+  if(scene.progress===1){
+    if(scene.players.length===1)return scene.market.beam?'Луч закреплён. Перебегите к рычагу у вагонетки и нажмите «Действие».':'В ящике светлячок, а не ужин! Нажмите «Действие» у фонаря слева, чтобы закрепить луч.';
+    if(scene.market.leverHeld)return 'Шустрик: «Рычаг у меня! Искра, дай свет!» Держи «Действие» у рычага, пока Искра включает фонарь.';
+    return scene.market.beam?'Искра: «Луч попал в замок! Шустрик, теперь тяни!» Нажмите «Действие» у рычага.':'В ящике светлячок, а не ужин! Искра (1P): держи «Действие» у фонаря. Шустрик (2P): добеги до рычага у вагонетки.';
+  }
+  if(scene.progress===2)return 'Енот: «Стойте! Так свет с рынка увозят каждую ночь!» Догоните вагонетку по рельсам. Она остановится у арки.';
+  if(scene.progress===3)return 'Под мешком в вагонетке что-то светится. Проверьте груз у арки.';
+  if(scene.market.wrongBell)return 'Посмотрите на билет. Большой колокол звучит ниже маленького. Нужен большой!';
+  if(scene.progress===4)return 'Билет с городской печатью: низкая нота → высокая. За аркой пересеките канал по настилу или двойным прыжком по ящикам. Найдите нужный колокол.';
+  if(scene.progress===5)return 'Низкая нота прозвучала. Найдите высокий колокол на другой стороне площади.';
+  if(scene.progress===6)return devourerHint(scene.market.devourer);
+  return 'Огни зажглись! Идите к часовой башне. Под часами — вход в метро.';
+}
 export function nightHint(scene){
+  if(scene.passage)return scene.stamps===2?'Путь открыт. Соберитесь у арки и нажмите «Действие».':`${PASSAGES[scene.district][1]} · ${scene.stamps}/2. Коснитесь золотой метки. Впереди разрыв настила.`;
+  if(scene.district===3&&!scene.free)return sewerHint(scene);
+  if(scene.trial)return scene.trial.finished?'Финиш! Попробуйте побить свой рекорд.':nightCanExit(scene)?'Все светлячки собраны! Доберитесь до арки финиша.':'Соберите светлячков на маршруте. Рывок работает и в воздухе.';
+  if(scene.boss?.hp){const boss=scene.boss;return `${boss.name} · ${boss.kind==='king'?`Фаза ${boss.phase} из 2 · `:''}${boss.hp} ♥ · ${boss.flash?'Опасная полоса — уклоняйтесь!':boss.open?'Линза открыта — стреляйте!':'Щит закрыт. '+boss.tag}`;}
   if(scene.message)return scene.message;
   if(scene.free)return nightEpilogue(scene.ending,scene.ally)+(scene.secrets.length>=3?' В парке открылась выставка найденных записок.':'')+' Откройте карту, чтобы посетить другие районы.';
-  if(scene.boss?.hp)return `Фаза ${scene.boss.phase} из 2 · Корона: ${scene.boss.hp} · ${scene.boss.flash?'Опасная полоса — прыгайте или отойдите!':scene.boss.open?'Король открыт для удара!':'Следите за вспышкой.'}`;
+  if(scene.district===2)return squareHint(scene);
+  if(scene.district===1)return metroHint(scene);
+  if(scene.district===0)return nightMarketHint(scene);
   return NIGHT_STORY[scene.district][scene.district===2?(scene.ally==='rat'?1:scene.ally==='pigeon'?2:0):scene.progress];
 }
 
@@ -43,31 +121,67 @@ export function nightChoose(scene,choice){
   }else if(scene.modal==='ending'&&['restore','dawn'].includes(choice)){
     Object.assign(scene,newNight(scene.players.length,{...nightCheckpoint(scene),district:8,ending:choice}));return true;
   }else if(scene.modal==='map'&&scene.free&&Number.isInteger(choice)&&NIGHT_DISTRICTS[choice]){
-    scene.district=choice;scene.modal=null;scene.message='';scene.time=0;
-    scene.players.forEach((player,index)=>Object.assign(player,{x:2+index*.8,z:NIGHT_DISTRICTS[choice].depth?index*.7:0,y:0,vy:0,jumps:0}));return true;
+    scene.district=choice;scene.modal=null;scene.message='';scene.time=0;scene.shots=[];
+    scene.players.forEach((player,index)=>Object.assign(player,{x:2+index*.8,z:NIGHT_DISTRICTS[choice].depth?index*.7:0,y:0,vy:0,jumps:0,grounded:true,airDash:false,dashTime:0}));return true;
   }
   return false;
 }
 
 export function nightPlatforms(scene){
-  const district=NIGHT_DISTRICTS[scene.district], depth=district.depth||1.7;
+  const district=nightDistrict(scene), depth=district.depth||1.7;
+  if(!scene.passage&&scene.district===1&&!scene.free&&scene.metro.stage)return [{x:27.5,z:0,y:0,w:9,d:3.4}];
   const edges=[0,...district.gaps.flat(),district.length];
   const ground=edges.filter((_,index)=>index%2===0).map((from,index)=>{const end=edges[index*2+1];return {x:(from+end)/2,z:0,y:0,w:end-from,d:depth*2};});
-  const ledges=district.ledges.filter(ledge=>(!ledge.ally||ledge.ally===scene.ally)&&(scene.free||!ledge.after||scene.progress>=ledge.after));
+  const ledges=district.ledges.filter(ledge=>(!ledge.ally||ledge.ally===scene.ally)&&(scene.free||scene.district!==2||ledge.ally!=='rat'||scene.progress>=3)&&(scene.free||!ledge.after||scene.progress>=ledge.after));
   return [...ground,...ledges];
 }
 
 const nightNear=(player,spot)=>Math.hypot(player.x-spot.x,player.z-spot.z)<1.65&&Math.abs(player.y)<1.3;
 const nightClamp=(value,min,max)=>Math.min(max,Math.max(min,value));
+function stepNightMarket(scene,inputs,delta,interacts){
+  const {crate,lamp,latch,stop}=NIGHT_MARKET, state=scene.market, solo=scene.players.length===1;
+  if(!scene.progress&&interacts(crate)){scene.progress=1;scene.message='';return;}
+  if(scene.progress===1){
+    const atLamp=nightNear(scene.players[0],lamp);
+    if(solo&&atLamp&&inputs[0]?.use){state.latched=true;scene.message='';}
+    state.beam=solo?state.latched:atLamp&&Boolean(inputs[0]?.holdUse||inputs[0]?.use);
+    const runner=solo?0:1;
+    state.leverHeld=nightNear(scene.players[runner],latch)&&Boolean(inputs[runner]?.use||inputs[runner]?.holdUse);
+    if(state.beam&&state.leverHeld){scene.progress=2;scene.message='';}
+  }else if(scene.progress===2){
+    state.cart=Math.min(stop,state.cart+delta*3.4);
+    if(state.cart===stop)scene.progress=3;
+  }else if(scene.progress===3&&interacts({x:state.cart,z:latch.z})){scene.progress=4;scene.message='';}
+  else if(scene.progress===4&&interacts(NIGHT_MARKET.low)){scene.progress=5;state.wrongBell=false;}
+  else if(scene.progress===4&&interacts(NIGHT_MARKET.high)){state.wrongBell=true;}
+  else if(scene.progress===5&&interacts(NIGHT_MARKET.high)){scene.progress=6;state.devourer=newDevourer();}
+  else if(scene.progress===6)stepDevourer(scene,inputs,delta);
+}
+function beginNightFight(scene,rival){
+  const lead=scene.players[0];
+  scene.boss={...rival,phase:1,clock:0,target:lead.x,targetZ:lead.z,turn:0,open:false,flash:false,cooldown:0,mark:null,markUntil:0,maxHp:rival.hp};
+  scene.players.forEach(player=>{player.hearts=3;});scene.shots=[];
+}
+function hitNightBoss(scene,boss,owner){
+  const combo=boss.mark!==null&&boss.mark!==owner&&scene.time<boss.markUntil;
+  if(!boss.open||!boss.hp||boss.cooldown&&!combo)return;
+  scene.heardHit=true;
+  boss.hp=Math.max(0,boss.hp-(combo?2:1));boss.cooldown=.17;
+  boss.mark=owner;boss.markUntil=scene.time+.9;
+  if(boss.hp)return;
+  if(boss.kind==='king'&&boss.phase===1){boss.phase=2;boss.hp=5;boss.maxHp=5;boss.clock=0;boss.open=false;boss.target=boss.x;boss.tag='Держитесь подальше от широкой вспышки. Когда щит спадёт, стреляйте по короне.';}
+  else{if(boss.kind==='king')scene.progress=1;scene.message=boss.kind==='king'?'Корона погасла. Хранитель ждёт у выхода.':`${boss.name} остановлен. ${NIGHT_STORY[scene.district][scene.progress]}`;}
+}
 export function stepNight(scene,inputs,delta){
-  if(scene.modal)return false;
-  const district=NIGHT_DISTRICTS[scene.district], platforms=nightPlatforms(scene);
+  if(scene.modal||scene.trial?.finished)return false;
+  const district=nightDistrict(scene), platforms=nightPlatforms(scene);
   scene.time+=delta;
+  scene.bursts=scene.bursts.filter(burst=>{burst.life-=delta;return burst.life>0;});
   const boss=scene.boss;
   if(boss?.hp){
     boss.clock+=delta;boss.cooldown=Math.max(0,boss.cooldown-delta);
-    const cycle=boss.phase===1?2.65:2.15;
-    if(boss.clock>=cycle){boss.clock-=cycle;boss.target=scene.players[boss.turn++%scene.players.length].x;}
+    const cycle=boss.phase===1?boss.cycle:2.15;
+    if(boss.clock>=cycle){boss.clock-=cycle;const target=scene.players[boss.turn++%scene.players.length];boss.target=target.x;boss.targetZ=target.z;}
     boss.flash=boss.clock>=.6&&boss.clock<1.22;
     boss.open=boss.clock>=1.48;
   }
@@ -76,54 +190,114 @@ export function stepNight(scene,inputs,delta){
     const horizontal=Number(Boolean(input.right))-Number(Boolean(input.left));
     const depth=district.depth?Number(Boolean(input.down))-Number(Boolean(input.up)):0;
     const norm=Math.hypot(horizontal,depth)||1, speed=4.8;
-    const current=!scene.free&&scene.district===3&&scene.progress<2&&player.x>8&&player.x<20?1.1:0;
-    const wind=!scene.free&&scene.district===5&&scene.progress&&player.x>10&&player.x<24&&player.y>0?.85:0;
-    const belt=!scene.free&&scene.district===7&&scene.ally==='rat'&&scene.progress===1&&player.x>12&&player.x<21&&player.z<-2&&scene.time%8>5?-1.35:0;
-    player.x=nightClamp(player.x+(horizontal*speed/norm+wind+belt)*delta,.35,district.length-.35);
-    player.z=district.depth?nightClamp(player.z+(depth*speed/norm+current)*delta,-district.depth+.35,district.depth-.35):0;
+    player.dashWait=Math.max(0,player.dashWait-delta);
+    if(input.dash&&!player.dashWait&&(player.grounded||!player.airDash)){
+      player.dashX=(horizontal||depth)?horizontal/norm:player.face;player.dashZ=depth/norm;
+      player.dashTime=.22;player.dashWait=.62;player.airDash=true;scene.heardDash=true;
+    }
+    const rushing=player.dashTime>0;
+    if(rushing){
+      if(Math.floor((player.dashTime-delta)*32)!==Math.floor(player.dashTime*32))scene.bursts.push({x:player.x,y:player.y+.37,z:player.z,life:.27,kind:'dash',owner:index});
+      player.dashTime=Math.max(0,player.dashTime-delta);
+      if(player.vy<0)player.vy*=.83;
+    }
+    const [streamX,current]=sewerFlow(scene,player);
+    const wind=!scene.passage&&!scene.free&&scene.district===5&&scene.progress&&player.x>10&&player.x<24&&player.y>0?.85:0;
+    const belt=!scene.passage&&!scene.free&&scene.district===7&&scene.ally==='rat'&&scene.progress===1&&player.x>12&&player.x<21&&player.z<-2&&scene.time%8>5?-1.35:0;
+    player.x=nightClamp(player.x+((rushing?player.dashX*12.8:horizontal*speed/norm)+wind+belt+streamX)*delta,.35,district.length-.35);
+    if(!scene.passage&&scene.district===1&&!scene.free&&scene.metro.stage)player.x=Math.max(23.35,player.x);
+    player.z=district.depth?nightClamp(player.z+((rushing?player.dashZ*12.8:depth*speed/norm)+current)*delta,-district.depth+.35,district.depth-.35):0;
     player.stride=horizontal||depth?player.stride+delta*14:0;player.hurt=Math.max(0,player.hurt-delta);
     if(horizontal)player.face=horizontal;
     if(input.jump&&player.jumps<2){player.vy=6.7;player.jumps++;}
     const before=player.y;
     player.vy-=19*delta;player.y+=player.vy*delta;
     const surface=platforms.reduce((top,{x,z=0,y,w,d=3.4})=>Math.abs(player.x-x)<=w/2&&Math.abs(player.z-z)<=d/2&&y<=before+.025?Math.max(top,y):top,-Infinity);
-    if(player.vy<=0&&player.y<=surface){player.y=surface;player.vy=0;player.jumps=0;}
-    if(player.y<-5){const safe=platforms.findLast(surface=>surface.y===0&&!surface.ally&&surface.x+surface.w/2<player.x);Object.assign(player,{x:safe?safe.x+safe.w/2-.85:2+index*.8,z:0,y:0,vy:0,jumps:0,stride:0});}
-    if(boss?.hp&&boss.clock>=1.22&&boss.clock<1.38&&Math.abs(player.x-boss.target)<(boss.phase===1?1.7:2.6)&&player.y<.55&&!player.hurt){player.hurt=.75;player.x=Math.max(7,player.x-2);player.vy=2.8;}
-    if(boss?.hp&&input.attack&&boss.open&&!boss.cooldown&&Math.abs(player.x-boss.x)<2.1&&Math.abs(player.y)<1.7){
-      boss.hp--;boss.cooldown=.24;
-      if(boss.hp===0&&boss.phase===1){boss.phase=2;boss.hp=5;boss.clock=0;boss.open=false;boss.target=player.x;}
-      else if(boss.hp===0){scene.progress=1;scene.message='';}
+    player.grounded=player.vy<=0&&player.y<=surface;
+    if(player.grounded){player.y=surface;player.vy=0;player.jumps=0;player.airDash=false;}
+    if(player.y<-5){const safe=platforms.findLast(surface=>surface.y===0&&!surface.ally&&surface.x+surface.w/2<player.x);Object.assign(player,{x:safe?safe.x+safe.w/2-.85:2+index*.8,z:0,y:0,vy:0,jumps:0,stride:0,dashTime:0,grounded:true,airDash:false});}
+    if(!scene.free&&scene.district===0&&player.x>30&&player.x<35){
+      const moth=marketMoth(scene.time);
+      if(!player.hurt&&Math.hypot(player.x-moth.x,player.z-moth.z,player.y+.5-moth.y)<.95){
+        player.x=28;player.z=2;player.y=.3;player.vy=2;player.hurt=1;
+        scene.bursts.push({x:moth.x,z:moth.z,y:moth.y,life:.5,kind:'spark'});
+      }
     }
+    player.shotWait=Math.max(0,player.shotWait-delta);
+    if(input.shoot&&!player.shotWait){
+      const aim=boss?.hp&&Math.hypot(boss.x-player.x,boss.z-player.z)<10;
+      const offsetX=aim?boss.x-player.x:player.face,offsetZ=aim?boss.z-player.z:0;
+      const distance=Math.hypot(offsetX,offsetZ)||1;
+      scene.shots.push({x:player.x,y:player.y+.92,z:player.z,vx:offsetX/distance*14,vz:offsetZ/distance*14,owner:index,life:.77});player.shotWait=.26;
+      scene.heardShot=true;
+    }
+    if(boss?.hp&&boss.clock>=1.22&&boss.clock<1.38&&Math.abs(player.x-boss.target)<(boss.phase===1?boss.radius:2.6)&&Math.abs(player.z-boss.targetZ)<1.75&&player.y<.55&&!player.hurt&&!rushing){
+      player.hurt=.78;player.hearts--;player.x=Math.max(.5,player.x-1.6);player.vy=2.8;
+      if(player.hearts<=0){player.hearts=3;player.x=Math.max(.8,boss.x-4);player.z=district.depth?2.2:0;player.vy=0;player.y=0;player.hurt=1.5;}
+    }
+    if(boss?.hp&&input.attack&&Math.hypot(player.x-boss.x,player.z-boss.z)<2.1&&Math.abs(player.y)<1.7)hitNightBoss(scene,boss,index);
+  });
+  scene.shots=scene.shots.filter(shot=>{
+    shot.x+=shot.vx*delta;shot.z+=shot.vz*delta;shot.life-=delta;
+    if(boss?.hp&&shot.y<2.6&&Math.hypot(shot.x-boss.x,shot.z-boss.z)<.64){hitNightBoss(scene,boss,shot.owner);return false;}
+    return shot.life>0&&shot.x>0&&shot.x<district.length;
   });
   const interacts=spot=>scene.players.some((player,index)=>inputs[index]?.use&&nightNear(player,spot));
+  if(scene.trial){
+    for(const spark of scene.trial.route)if(!spark.picked&&scene.players.some(player=>Math.hypot(player.x-spark.x,player.z-spark.z,player.y+.48-spark.y)<.79)){
+      spark.picked=true;scene.trial.found++;scene.bursts.push({...spark,life:.5,kind:'spark'});scene.heardSpark=true;
+    }
+    if(nightCanExit(scene)&&scene.players.every(player=>nightNear(player,district.exit))){scene.trial.finished=true;scene.modal='result';return true;}
+    return false;
+  }
   const cache=NIGHT_CACHES[scene.district];
   if(scene.free){
     if(!scene.secrets.includes(scene.district)&&interacts(cache)){scene.secrets.push(scene.district);scene.message=cache.text;return true;}
     if(interacts(district.exit)){scene.modal='map';scene.message='';}
     return false;
   }
-  if(scene.district===2&&!scene.ally){
-    const friend=district.spots.find(interacts);
+  if(scene.passage){
+    if(stepPassage(scene))return true;
+    if(scene.stamps===2&&scene.players.every(p=>nightNear(p,district.exit))&&interacts(district.exit)){
+      if(scene.district===8){scene.modal='ending';return false;}
+      Object.assign(scene,newNight(scene.players.length,{...nightCheckpoint(scene),district:scene.district+1}));return true;
+    }
+    return false;
+  }
+  if(scene.district===3){if(stepSewer(scene,inputs,delta))return true;}
+  else if(scene.district===0){
+    const progress=scene.progress;stepNightMarket(scene,inputs,delta,interacts);
+    if(scene.progress!==progress)return scene.progress>=6;
+  }else if(scene.district===1){
+    if(stepMetro(scene,inputs,delta)){scene.message='';return true;}
+  }else if(scene.district===2){
+    const friend=!scene.ally&&district.spots.find(interacts);
     if(friend){scene.ally=friend.kind;scene.message='';return true;}
+    if(stepSquare(scene,inputs))return true;
   }else if(scene.district!==2&&!scene.boss?.hp&&district.spots[scene.progress]&&interacts(district.spots[scene.progress])){
     scene.message='';
     if(scene.district===6&&scene.progress===3){scene.modal='museum';return false;}
     if(scene.district===8){
-      if(scene.progress===0)scene.boss={x:17.5,phase:1,hp:3,clock:0,target:scene.players[0].x,turn:0,open:false,flash:false,cooldown:0};
-      else scene.modal='ending';
+      if(scene.progress===0)beginNightFight(scene,{name:'Тёмный король',kind:'king',x:17.5,z:0,hp:3,cycle:2.65,radius:1.7,tag:'Прыгайте над вспышкой и стреляйте, когда щит короны спадёт.'});
+      else {enterPassage(scene);return true;}
       return false;
     }
     scene.progress++;
+    if(scene.progress===district.spots.length&&NIGHT_RIVALS[scene.district])beginNightFight(scene,NIGHT_RIVALS[scene.district]);
     if(scene.district===7&&scene.progress===1)scene.message=scene.ally==='rat'?'Робокрыса останавливает ленту на пять секунд из восьми. Перейдите у дальней стены, затем найдите рубильник.':'Голуби отмечают обход по ближним подвесным платформам. Перепрыгните к рубильнику.';
     return false;
   }
   if(nightCanExit(scene)&&scene.players.every(player=>nightNear(player,district.exit))&&interacts(district.exit)){
+    if(PASSAGES[scene.district]){enterPassage(scene);return true;}
     const square=scene.district===2;
     Object.assign(scene,newNight(scene.players.length,{...nightCheckpoint(scene),district:scene.district+1}));
     if(square)scene.message=scene.ally==='rat'?'Робокрыса передала запись ночной смене. Следы ведут в канализацию: найдите Крокодила.':'Голуби разнесли весть по крышам. Следы ведут в канализацию: найдите Крокодила.';
     return true;
   }
-  if(!scene.secrets.includes(scene.district)&&interacts(cache)){scene.secrets.push(scene.district);scene.message=cache.text+' Цель: '+NIGHT_STORY[scene.district][scene.district===2?(scene.ally==='rat'?1:scene.ally==='pigeon'?2:0):scene.progress];return true;}
+  if(!scene.secrets.includes(scene.district)&&interacts(cache)){
+    scene.secrets.push(scene.district);
+    if(scene.district!==0&&scene.district!==2)scene.message=cache.text+' Цель: '+(scene.district===1?metroHint(scene):NIGHT_STORY[scene.district][scene.district===2?(scene.ally==='rat'?1:scene.ally==='pigeon'?2:0):scene.progress]);
+    return true;
+  }
   return false;
 }

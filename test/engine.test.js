@@ -160,3 +160,20 @@ test('bridge cache requires both players to weigh down their own platforms',()=>
 
 
 
+
+test('district radio beacons share progress and heal the team once',()=>{
+  for(let index=0;index<LEVELS.length;index++){
+    const game=createGame(defaultSave(),2,index);
+    const beacons=game.layout.snacks.filter(item=>item.beacon);
+    assert.equal(beacons.length,3);
+    game.players[0].hp=2;
+    beacons.forEach((item,i)=>{
+      at(game.players[i%2],item.x,item.y+26);
+      step(game,[],delta);
+    });
+    step(game,[],delta);
+    assert.equal(game.beacons,3);
+    assert.deepEqual(game.players.map(cat=>cat.hp),[3,5]);
+    assert.equal(game.events.filter(event=>event.type==='broadcast'&&event.text).length,1);
+  }
+});

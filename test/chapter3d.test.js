@@ -1,21 +1,81 @@
+import {passageMarks} from '../src/passages.js';
+import {nightDistrict} from '../src/chapter3d.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {newNight,nightCheckpoint,nightChoose,nightHint,nightPlatforms,stepNight} from '../src/chapter3d.js';
+import {NIGHT_MARKET,newNight,newNightTrial,nightCheckpoint,nightChoose,nightHint,nightPlatforms,stepNight} from '../src/chapter3d.js';
 import {NIGHT_CACHES,NIGHT_MYSTERY} from '../src/night-campaign.js';
 
 const delta=1/120;
 const place=(player,x,z)=>Object.assign(player,{x,z,y:0,vy:0,jumps:0});
 
-test('park permits depth movement and requires both cats at the transition',()=>{
+function finishPassage(scene){
+  assert.ok(scene.passage);
+  for(const mark of passageMarks(scene)){
+    place(scene.players[0],mark.x,mark.z);stepNight(scene,[],delta);
+  }
+  const exit=nightDistrict(scene).exit;
+  for(const cat of scene.players)place(cat,exit.x,exit.z);
+  stepNight(scene,[{use:true}],delta);
+}
+
+test('air dash moves quickly, cannot repeat before landing, and has visible feedback',()=>{
+  const scene=newNight(1,{district:1}), [player]=scene.players;
+  place(player,7.3,0);stepNight(scene,[{right:true,jump:true}],delta);
+  for(let frame=0;frame<14;frame++)stepNight(scene,[{right:true}],delta);
+  const before=player.x;
+  stepNight(scene,[{right:true,dash:true}],delta);
+  assert.ok(player.x-before>.1&&player.airDash);
+  for(let frame=0;frame<23;frame++)stepNight(scene,[{right:true}],delta);
+  assert.ok(scene.bursts.some(burst=>burst.kind==='dash')&&player.x>10);
+  player.dashWait=0;stepNight(scene,[{dash:true}],delta);assert.ok(player.dashTime<.022);
+  for(let frame=0;frame<100;frame++)stepNight(scene,[],delta);
+  assert.equal(player.airDash,false);
+});
+
+test('two cats collect a trial route together and finish only when both reach the gate',()=>{
+  const scene=newNightTrial(2,0),[lead,partner]=scene.players;
+  place(lead,22,0);place(partner,22,0);assert.equal(stepNight(scene,[],delta),false);
+  for(const [index,spark] of scene.trial.route.entries()){
+    const player=scene.players[index%2];place(player,spark.x,spark.z);player.y=spark.y-.48;
+    stepNight(scene,[],delta);
+  }
+  assert.equal(scene.trial.found,6);place(lead,22,0);assert.equal(stepNight(scene,[],delta),false);
+  place(partner,22,0);assert.equal(stepNight(scene,[],delta),true);assert.equal(scene.modal,'result');
+  const finished=scene.time;stepNight(scene,[{right:true}],delta);assert.equal(scene.time,finished);
+});
+
+test('market requires a live beam from the first cat and a separate action from the second',()=>{
   const scene=newNight(2), [lead,partner]=scene.players;
   stepNight(scene,[{up:true}],delta);assert.ok(lead.z<0);
-  place(lead,6,-3);stepNight(scene,[{use:true}],delta);assert.match(nightHint(scene),/городская печать/);
-  place(lead,13,3);stepNight(scene,[{use:true}],delta);
-  place(lead,22,0);assert.equal(stepNight(scene,[{use:true}],delta),false);
-  place(partner,22,0);assert.equal(stepNight(scene,[{use:true}],delta),true);
-  assert.equal(scene.district,1);assert.equal(scene.players.length,2);
+  place(lead,6,-3);stepNight(scene,[{use:true}],delta);assert.match(nightHint(scene),/светлячок/);
+  place(lead,NIGHT_MARKET.lamp.x,NIGHT_MARKET.lamp.z);place(partner,NIGHT_MARKET.latch.x,NIGHT_MARKET.latch.z);
+  stepNight(scene,[{holdUse:true},{}],delta);assert.equal(scene.market.beam,true);assert.equal(scene.progress,1);
+  stepNight(scene,[{},{use:true}],delta);assert.equal(scene.market.beam,false);assert.equal(scene.progress,1);
+  stepNight(scene,[{holdUse:true},{use:true}],delta);assert.equal(scene.progress,2);
+  for(let frame=0;frame<300;frame++)stepNight(scene,[],delta);
+  place(partner,NIGHT_MARKET.stop,NIGHT_MARKET.latch.z);stepNight(scene,[{},{use:true}],delta);
+  assert.match(nightHint(scene),/городской печатью/);
+  place(partner,14,0);
+  useAt(scene,45,3);assert.match(nightHint(scene),/Большой/);
+  useAt(scene,38,-3);useAt(scene,45,3);assert.equal(scene.progress,6);
+  finishMarketFight(scene);
+  place(lead,55,0);assert.equal(stepNight(scene,[{use:true}],delta),false);
+  place(partner,55,0);assert.equal(stepNight(scene,[{use:true}],delta),true);
+  finishPassage(scene);assert.equal(scene.district,1);assert.equal(scene.players.length,2);
   stepNight(scene,[{up:true,jump:true}],delta);
   assert.equal(scene.players[0].z,0);assert.ok(scene.players[0].y>0);
+});
+
+test('solo can latch the beam and collect the moving cart clue without a timer',()=>{
+  const scene=newNight(1);
+  useAt(scene,6,-3);useAt(scene,NIGHT_MARKET.lamp.x,NIGHT_MARKET.lamp.z);
+  for(let frame=0;frame<490;frame++)stepNight(scene,[],delta);
+  assert.equal(scene.market.beam,true);
+  useAt(scene,NIGHT_MARKET.latch.x,NIGHT_MARKET.latch.z);assert.equal(scene.progress,2);
+  assert.equal(useAt(scene,22),false);
+  for(let frame=0;frame<300;frame++)stepNight(scene,[],delta);
+  useAt(scene,NIGHT_MARKET.stop,NIGHT_MARKET.latch.z);assert.equal(scene.progress,4);
+  useAt(scene,38,-3);useAt(scene,45,3);finishMarketFight(scene);assert.equal(useAt(scene,55),true);
 });
 
 test('subway double jump clears the first gap and a fall recovers without reset',()=>{
@@ -26,29 +86,76 @@ test('subway double jump clears the first gap and a fall recovers without reset'
   place(player,16.3,0);
   for(let frame=0;frame<120;frame++)stepNight(scene,[],delta);
   assert.ok(player.x>10&&player.x<16);assert.equal(scene.district,1);
-  place(player,26,0);stepNight(scene,[{use:true}],delta);
-  place(player,30,0);assert.equal(stepNight(scene,[{use:true}],delta),true);assert.equal(scene.district,2);
+  assert.equal(useAt(scene,30),false);
+  assert.equal(scene.metro.stage,0);
 });
 
-for(const [ally,depth] of [['rat',-3],['pigeon',3]])test(`${ally} opens only its route and persists through the shared clue`,()=>{
-  const scene=newNight(1,{district:2}), [player]=scene.players;
-  place(player,27,0);assert.equal(stepNight(scene,[{use:true}],delta),false);
-  place(player,6,depth);assert.equal(stepNight(scene,[{use:true}],delta),true);
-  const restored=newNight(1,nightCheckpoint(scene)), [returned]=restored.players;
-  assert.equal(restored.ally,ally);
-  assert.ok(nightPlatforms(restored).every(platform=>!platform.ally||platform.ally===ally));
-  assert.ok(nightPlatforms(restored).some(platform=>platform.ally===ally));
-  place(returned,11.8,depth);
-  for(let frame=0;frame<182;frame++)stepNight(restored,[{right:true,jump:ally==='pigeon'&&[0,57,124].includes(frame)}],delta);
-  assert.ok(returned.x>=19&&returned.y>=0);
-  place(returned,27,0);assert.equal(stepNight(restored,[{use:true}],delta),true);
-  assert.equal(restored.district,3);assert.equal(newNight(1,nightCheckpoint(restored)).ally,ally);
+for(const count of [1,2])for(const [ally,z] of [['rat',-3],['pigeon',3]])test(`square route ${ally}, ${count} player(s), clue and checkpoint`,()=>{
+  const scene=newNight(count,{district:2}),[lead,partner]=scene.players;
+  useAt(scene,6,z);assert.equal(scene.ally,ally);
+  assert.equal(useAt(scene,27),false);
+  if(ally==='rat'){
+    assert.ok(!nightPlatforms(scene).some(p=>p.ally));
+    place(lead,9,-3);
+    if(partner){
+      place(partner,9,0);
+      stepNight(scene,[{},{use:true}],delta);assert.equal(scene.progress,0);
+      stepNight(scene,[{holdUse:true},{use:true}],delta);
+    }else{
+      useAt(scene,9,-3);
+      assert.equal(newNight(1,nightCheckpoint(scene)).progress,1);
+      useAt(scene,9,0);
+    }
+    assert.equal(scene.progress,3);
+    assert.ok(nightPlatforms(scene).some(p=>p.ally==='rat'));
+    place(lead,15.5,-3);lead.hurt=0;stepNight(scene,[],delta);assert.equal(lead.x,13.5);
+  }else{
+    assert.ok(nightPlatforms(scene).every(p=>p.ally!=='rat'));
+    for(const [i,x] of [12.8,15.5,18.2].entries()){
+      if(partner&&i===1){
+        place(lead,x,z);lead.y=1;stepNight(scene,[],delta);assert.equal(scene.progress,1);
+      }
+      const cat=partner&&i===1?partner:lead;place(cat,x,z);cat.y=1;
+      stepNight(scene,[],delta);assert.equal(scene.progress,i+1);
+    }
+  }
+  assert.equal(useAt(scene,27),false);
+  useAt(scene,22.4,z);assert.equal(scene.progress,4);
+  const saved=newNight(count,nightCheckpoint(scene));assert.equal(saved.progress,4);
+  saved.players.forEach(p=>place(p,27,0));stepNight(saved,[{use:true}],delta);
+  finishPassage(saved);assert.equal(saved.district,3);assert.equal(saved.ally,ally);
 });
 
 const useAt=(scene,x,z=0)=>{
   place(scene.players[0],x,z);
   return stepNight(scene,[{use:true}],delta);
 };
+const winRival=scene=>{
+  const boss=scene.boss;assert.ok(boss?.hp);
+  place(scene.players[0],boss.x-3,boss.z);
+  for(let frame=0;frame<4400&&boss.hp;frame++){
+    const player=scene.players[0], timing=boss.clock;
+    stepNight(scene,[{shoot:true,jump:timing>.92&&timing<1&&player.jumps===0,right:player.x<boss.x-3.05,left:player.x>boss.x-2.95}],delta);
+  }
+  assert.equal(boss.hp,0);
+};
+
+test('light shots are blocked by a closed shield; a second cat can amplify an open hit',()=>{
+  const scene=newNight(2,{district:5});useAt(scene,7);useAt(scene,26);
+  const boss=scene.boss;
+  place(scene.players[0],boss.x-3,0);place(scene.players[1],boss.x-2.7,0);
+  stepNight(scene,[{shoot:true}],delta);
+  assert.equal(scene.shots.length,1);
+  for(let frame=0;frame<48;frame++)stepNight(scene,[],delta);
+  assert.equal(boss.hp,4);
+  while(boss.clock<1.5)stepNight(scene,[],delta);
+  place(scene.players[0],boss.x-3,0);place(scene.players[1],boss.x-2.7,0);
+  stepNight(scene,[{shoot:true}],delta);
+  while(boss.hp===4)stepNight(scene,[],delta);
+  stepNight(scene,[{},{shoot:true}],delta);
+  for(let frame=0;frame<50;frame++)stepNight(scene,[],delta);
+  assert.equal(boss.hp,1);
+});
 
 test('prologue checkpoints upgrade to sewers without unlocking the finale',()=>{
   const scene=newNight(2,{district:2,complete:true,ally:'rat'});
@@ -57,20 +164,25 @@ test('prologue checkpoints upgrade to sewers without unlocking the finale',()=>{
 
 test('sewer current and bridge counterweight are cleared before the roof crossing',()=>{
   const scene=newNight(1,{district:3,ally:'rat'});
-  place(scene.players[0],12,0);stepNight(scene,[],.08);assert.ok(scene.players[0].z>0);
-  useAt(scene,6,-3);useAt(scene,12,3);
-  place(scene.players[0],12,0);stepNight(scene,[],.08);assert.equal(scene.players[0].z,0);
-  useAt(scene,24,-3);assert.equal(useAt(scene,27),true);assert.equal(scene.district,4);
+  place(scene.players[0],15,0);stepNight(scene,[],.08);assert.ok(scene.players[0].z>0);
+  useAt(scene,6,-3);useAt(scene,12,3);useAt(scene,23,-3);
+  place(scene.players[0],15,0);stepNight(scene,[],.08);assert.equal(scene.players[0].z,0);
+  scene.time=2;useAt(scene,34,3);useAt(scene,45,0);
+  for(let turn=0;turn<3;turn++){
+    scene.hydro.clock=2.5;scene.hydro.turn=turn;scene.hydro.spent=false;
+    useAt(scene,turn%2?50:48,turn%2?2.5:-2.5);
+  }
+  assert.equal(useAt(scene,61),true);assert.equal(scene.district,4);
   assert.ok(!nightPlatforms(scene).some(platform=>platform.after));
   useAt(scene,5);useAt(scene,11);assert.ok(nightPlatforms(scene).some(platform=>platform.after));
-  useAt(scene,25);assert.equal(useAt(scene,30),true);assert.equal(scene.district,5);
+  useAt(scene,25);assert.equal(useAt(scene,30),true);finishPassage(scene);assert.equal(scene.district,5);
   useAt(scene,7);place(scene.players[0],9.8,0);
   for(let frame=0;frame<140;frame++)stepNight(scene,[{right:true,jump:[0,34].includes(frame)}],delta);
   assert.ok(scene.players[0].x>=16&&scene.players[0].y>=0);
   place(scene.players[0],18.8,0);
   for(let frame=0;frame<113;frame++)stepNight(scene,[{right:true,jump:[0,34].includes(frame)}],delta);
   assert.ok(scene.players[0].x>=24&&scene.players[0].y>=0);
-  useAt(scene,26);assert.equal(useAt(scene,32),true);assert.equal(scene.district,6);
+  useAt(scene,26);winRival(scene);assert.equal(useAt(scene,32),true);finishPassage(scene);assert.equal(scene.district,6);
 });
 
 test('museum requires three sources and retries the current question',()=>{
@@ -80,7 +192,7 @@ test('museum requires three sources and retries the current question',()=>{
   assert.equal(scene.modal,'museum');assert.equal(nightChoose(scene,0),false);
   assert.match(nightHint(scene),/Поезд пуст/);assert.equal(scene.theory,0);
   for(const entry of NIGHT_MYSTERY)nightChoose(scene,entry.correct);
-  assert.equal(scene.modal,null);assert.equal(useAt(scene,24),true);assert.equal(scene.district,7);
+  assert.equal(scene.modal,null);assert.equal(useAt(scene,24),true);finishPassage(scene);assert.equal(scene.district,7);
 });
 
 for(const [ally,depth] of [['rat',-3],['pigeon',3]])test(`factory ${ally} crossing reaches the shared pump`,()=>{
@@ -90,7 +202,7 @@ for(const [ally,depth] of [['rat',-3],['pigeon',3]])test(`factory ${ally} crossi
   place(scene.players[0],10.8,depth);
   for(let frame=0;frame<300;frame++)stepNight(scene,[{right:true,jump:ally==='pigeon'&&[0,54,143,224].includes(frame)}],delta);
   assert.ok(scene.players[0].x>=22&&scene.players[0].y>=0);
-  useAt(scene,25,3);useAt(scene,29,-3);assert.equal(useAt(scene,32),true);assert.equal(scene.district,8);
+  useAt(scene,25,3);useAt(scene,29,-3);winRival(scene);assert.equal(useAt(scene,32),true);finishPassage(scene);assert.equal(scene.district,8);
 });
 
 for(const [ending,ally] of [['restore','rat'],['dawn','pigeon']])test(`both boss phases precede ${ending} and the unlocked city`,()=>{
@@ -109,11 +221,106 @@ for(const [ending,ally] of [['restore','rat'],['dawn','pigeon']])test(`both boss
   }
   assert.ok(knockedBack);
   assert.equal(scene.boss.phase,2);assert.equal(scene.boss.hp,0);
-  useAt(scene,23);assert.equal(scene.modal,'ending');assert.equal(nightChoose(scene,ending),true);
+  useAt(scene,23);finishPassage(scene);assert.equal(scene.modal,'ending');assert.equal(nightChoose(scene,ending),true);
   assert.equal(scene.district,0);assert.ok(scene.free);assert.match(nightHint(scene),ending==='dawn'?/рассвете/:/вернули/);
   const restored=newNight(1,nightCheckpoint(scene));assert.equal(restored.ending,ending);assert.equal(restored.ally,ally);
   restored.modal='map';assert.equal(nightChoose(restored,8),true);assert.ok(restored.free);assert.equal(restored.boss,null);
   const cache=NIGHT_CACHES[8];assert.equal(useAt(restored,cache.x,cache.z),true);
   assert.equal(useAt(restored,cache.x,cache.z),false);
   assert.deepEqual(newNight(1,nightCheckpoint(restored)).secrets,[0,1,8]);
+});
+
+test('market runner can hold the lever first and call for the light',()=>{
+  const scene=newNight(2);
+  place(scene.players[0],6,-3);
+  stepNight(scene,[{use:true}],delta);
+  place(scene.players[1],NIGHT_MARKET.latch.x,NIGHT_MARKET.latch.z);
+  stepNight(scene,[{},{holdUse:true}],delta);
+  assert.match(nightHint(scene),/Рычаг у меня/);
+  place(scene.players[0],NIGHT_MARKET.lamp.x,NIGHT_MARKET.lamp.z);
+  stepNight(scene,[{holdUse:true},{holdUse:true}],delta);
+  assert.equal(scene.progress,2);
+});
+
+test('quay moth telegraphs a dive and only knocks players back on the crate route',()=>{
+  const scene=newNight(2);
+  scene.progress=4;scene.time=3.2;
+  place(scene.players[0],32.6,2.1);scene.players[0].y=.55;
+  place(scene.players[1],32.6,-3);
+  stepNight(scene,[],delta);
+  assert.equal(scene.players[0].x,28);
+  assert.equal(scene.players[1].x,32.6);
+  assert.equal(scene.progress,4);
+});
+
+
+function finishMarketFight(scene){
+  const fight=scene.market.devourer;
+  const [bait,operator=bait]=scene.players;
+  for(const [i,[x,z]] of [[49,0],[51,-1.4],[49,0]].entries()){
+    place(bait,x,z);stepNight(scene,[],delta);
+    assert.equal(fight.phase,'inhale');
+    place(bait,46,0);place(operator,47.5,2.8);
+    for(let tick=0;tick<270;tick++)stepNight(scene,[],delta);
+    assert.equal(fight.phase,'dazed');
+    stepNight(scene,scene.players.map(cat=>({use:cat===operator})),delta);
+    assert.equal(fight.freed,i+1);
+    for(let tick=0;tick<150;tick++)stepNight(scene,[],delta);
+  }
+  assert.equal(scene.progress,7);
+}
+
+test('lantern charge locks aim, bumps a stationary cat and leaves the round retryable',()=>{
+  const scene=newNight(1,{marketStage:6}),cat=scene.players[0];
+  place(cat,49,0);
+  for(let tick=0;tick<300;tick++)stepNight(scene,[],delta);
+  assert.equal(scene.market.devourer.freed,0);
+  assert.equal(cat.x,47);
+  assert.equal(nightCheckpoint(scene).marketStage,6);
+  for(let tick=0;tick<180;tick++)stepNight(scene,[],delta);
+  finishMarketFight(scene);
+  assert.equal(newNight(1,nightCheckpoint(scene)).progress,7);
+});
+
+
+test('metro catch requires the moving last car and the co-op signal; a missed loop is retryable',()=>{
+  const scene=newNight(2,{district:1}),m=scene.metro;
+  place(scene.players[0],25,0);m.rear=25;
+  stepNight(scene,[{use:true},{}],delta);assert.equal(m.stage,0);
+  m.rear=34;stepNight(scene,[{use:true},{holdUse:true}],delta);assert.equal(m.stage,0);
+  m.rear=36;stepNight(scene,[],delta);assert.equal(m.retry,true);assert.equal(scene.players[0].x,2);
+  m.rear=25;place(scene.players[0],25,0);
+  stepNight(scene,[{use:true},{holdUse:true}],delta);
+  assert.equal(m.stage,1);assert.equal(nightCheckpoint(scene).metroStage,1);
+});
+
+for(const count of [1,2])test('metro battery and attack windows for '+count+' player(s)',()=>{
+  const scene=newNight(count,{district:1,metroStage:1}),m=scene.metro,p=scene.players[0];
+  m.clock=1.6;place(p,26,0);stepNight(scene,[],delta);assert.equal(p.hearts,2);
+  m.clock=1.45;m.turn=1;m.target=26;p.hurt=0;place(p,28,0);
+  stepNight(scene,[],delta);assert.equal(p.hearts,2);
+  place(p,29,0);m.clock=2.5;
+  if(count===2){stepNight(scene,[{attack:true}],delta);assert.equal(m.hp,3);}
+  for(let i=0;i<3;i++){
+    m.clock=2.5;m.discharged=false;
+    stepNight(scene,[{attack:true},{holdUse:true}],delta);
+    assert.equal(m.hp,2-i);
+  }
+  const restored=newNight(count,nightCheckpoint(scene));assert.equal(restored.metro.stage,2);
+  restored.players.forEach(cat=>place(cat,30,0));
+  assert.equal(stepNight(restored,[{use:true}],delta),true);finishPassage(restored);assert.equal(restored.district,2);
+});
+
+
+test('pump pressure and crocodile co-op interlock require the correct windows and both wheels',()=>{
+  const s=newNight(2,{district:3,pumpStage:1}),[a,b]=s.players;
+  place(a,23,-3);place(b,12,3);
+  stepNight(s,[{use:true},{}],delta);assert.equal(s.progress,1);
+  stepNight(s,[{use:true},{holdUse:true}],delta);assert.equal(s.progress,3);
+  s.time=.3;useAt(s,34,3);assert.equal(s.progress,3);
+  s.time=2;useAt(s,34,3);useAt(s,45,0);assert.equal(s.progress,5);
+  s.hydro.clock=3;stepNight(s,[{holdUse:true}],delta);assert.equal(s.hydro.hp,3);
+  stepNight(s,[{holdUse:true},{holdUse:true}],delta);assert.equal(s.hydro.hp,2);
+  stepNight(s,[{holdUse:true},{holdUse:true}],delta);assert.equal(s.hydro.hp,2);
+  const save=nightCheckpoint(s);assert.equal(newNight(2,save).progress,5);
 });

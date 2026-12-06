@@ -1,5 +1,5 @@
 import {HUNTS,HUNT_ACTION} from './hunts.js';
-import {caseMarker} from './story.js';
+import {caseMarker,RADIO_REPORTS} from './story.js';
 import {districtLayout,hazardPhase,secretLayout} from './districts.js';
 import {collect, END, FLOOR, LEVELS} from './data.js';
 
@@ -9,7 +9,7 @@ export function createGame(save,count=1,index=0,free=false,checkpoint=false){
   const level=LEVELS[index], layout=districtLayout(index);
   return {save,count,index,free,level,layout,players:avatars(count,checkpoint?1410:82),time:0,hunt:HUNTS[index],checkpoint:checkpoint?1410:82,gate:checkpoint||free||!layout.gate,soloPlate:0,switchProgress:[],
     boss:!free&&level.boss?{x:1840,y:FLOOR,hp:index===8?108:58+index*4,max:index===8?108:58+index*4,phase:1,clock:0,attack:0,flash:0,intro:0,active:false,dead:false}:null,
-    particles:[],shots:[],events:[],room:null,snacks:0,complete:false,exit:false};
+    particles:[],shots:[],events:[],room:null,beacons:0,snacks:0,complete:false,exit:false};
 }
 const emit=(game,type,text)=>game.events.push({type,text});
 function burst(game,x,y,color){for(let index=0;index<9;index++)game.particles.push({x,y,vx:Math.cos(index*2.4)*(50+index*12),vy:Math.sin(index*2.4)*120-45,life:.5+index*.025,color});}
@@ -144,7 +144,14 @@ function updatePlayer(game,player,input,delta){
   if(player.y>650){damage(game,player);if(player.hp)Object.assign(player,{x:room?110:game.checkpoint,y:FLOOR,vx:0,vy:0,jumps:0,grounded:true,ride:null});else Object.assign(player,{x:room?110:game.checkpoint,y:FLOOR});}
   if(room){touchRoom(game,player,'touch');return;}
   for(const hazard of game.layout.hazards){if(player.x>=hazard.x&&player.x<=hazard.x+hazard.w&&player.y>FLOOR-(hazard.kind==='train'?56:43)&&hazardPhase(hazard,game.time)==='active')damage(game,player);}
-  for(const snack of game.layout.snacks){if(!snack.got&&near(player.x,snack.x,25)&&near(player.y-26,snack.y,29)){snack.got=true;game.snacks++;emit(game,'coin');burst(game,snack.x,snack.y,'#ffb079');}}
+  for(const snack of game.layout.snacks){if(!snack.got&&near(player.x,snack.x,25)&&near(player.y-26,snack.y,29)){snack.got=true;game.snacks++;if(snack.beacon){
+      game.beacons++;
+      if(game.beacons===3){
+        for(const cat of game.players)if(cat.hp>0)cat.hp=Math.min(5,cat.hp+1);
+        emit(game,'broadcast',RADIO_REPORTS[game.index]);
+      }else emit(game,'signal',`Маяк ${game.beacons}/3 · зажгите три, чтобы поймать эфир и восстановить сердце.`);
+    }else emit(game,'coin');
+    burst(game,snack.x,snack.y,'#ffb079');}}
   if(player.x>=1410&&game.checkpoint!==1410){game.checkpoint=1410;emit(game,'checkpoint','Контрольная точка!');}
 }
 export const platformY=(plank,time)=>plank.y+Math.sin(time*1.2+(plank.x%29)/14)*(plank.lift||0);

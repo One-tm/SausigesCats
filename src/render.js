@@ -115,6 +115,62 @@ function interiorDepth(ctx,game,offset,span){
     }
   }
 }
+// Distant landmarks move independently of the playable platforms in each camera.
+function nightLandmarks(ctx,game,offset,span){
+  if(game.room)return;
+  const {index,time,beacons}=game, tint=game.level.trim;
+  ctx.save();
+  ctx.translate(offset*.74,0);
+  const left=offset*.26;
+  if([1,3,6,7].includes(index)){
+    if(index===1){
+      const train=left+span+160-(time*115)%(span+1000);
+      for(let car=0;car<4;car++){
+        const x=train+car*155;
+        box(ctx,x,323,151,49,gradient(ctx,x,323,x,372,'#547487','#192b40'));
+        box(ctx,x,355,151,3,'#edb578');
+        for(let w=0;w<6;w++)box(ctx,x+6+w*24,329,17,17,w%3?'#e8bc85':'#7eabbd');
+      }
+    }else{
+      for(let x=Math.floor(left/360)*360+180;x<left+span+65;x+=360){
+        ctx.save();ctx.translate(x,283);lightWash(ctx,0,0,95,tint);
+        const radius=index===6?44:58;
+        oval(ctx,0,0,radius,radius,'#101d32');ctx.strokeStyle=tint+'9a';ctx.lineWidth=3;ctx.stroke();
+        if(index!==6)ctx.rotate(time*(index===7?.45:-.22));
+        for(let spoke=0;spoke<8;spoke++){
+          ctx.rotate(Math.PI/4);
+          polygon(ctx,spoke%2?tint+'82':tint+'48',2,-3,11,-radius+8,-5,-radius+6,-3,-9);
+        }
+        oval(ctx,0,0,7,7,'#ffdb9a');ctx.restore();
+      }
+    }
+  }else{
+    const tower=span*.68+38;
+    const lit=game.free||beacons===3, lamp=lit?'#ffd887':'#a6dce0';
+    const roof=index===8?92:143;
+    // A beam swings from the lantern room above the stepped masonry.
+    const sweep=Math.sin(time*.35)*.29, y=roof+13;
+    ctx.save();ctx.translate(tower,y);ctx.rotate(sweep);
+    polygon(ctx,gradient(ctx,0,0,300,0,lamp+'45',lamp+'00'),0,-4,300,-61,300,12,0,4);ctx.restore();
+    polygon(ctx,'#182039',tower-45,434,tower-32,roof+50,tower-24,roof+44,tower-20,roof+20,tower+20,roof+20,tower+25,roof+44,tower+33,roof+50,tower+47,434);
+    box(ctx,tower-15,roof,30,22,'#132137');
+    for(let pane=-1;pane<=1;pane++)box(ctx,tower+pane*9-3,roof+5,6,12,lamp);
+    polygon(ctx,'#172139',tower-22,roof,tower,roof-30,tower+22,roof);
+    lightWash(ctx,tower,y,lit?96:52,lamp);
+    oval(ctx,tower,roof+63,19,19,'#b9aba1');oval(ctx,tower,roof+63,16,16,'#28344a');
+    stroke(ctx,lamp,2,tower-8,roof+58,tower,roof+63,tower+2,roof+50);
+    for(let row=0;row<7;row++)for(let col=-1;col<=1;col++){
+      box(ctx,tower+col*13-2,roof+96+row*19,5,10,col+1<beacons||lit?'#ebba77':'#405269');
+    }
+    for(let x=Math.floor(left/96)*96-96;x<left+span;x+=96){
+      const block=Math.abs(x/96), top=385-(block*37)%90;
+      box(ctx,x,top,91,445-top,'#19253adc');box(ctx,x+9,top-7,68,7,'#202c42');
+      for(let w=0;w<7;w++)for(let row=0;row<3;row++)if((block+w+row)%3)
+        box(ctx,x+6+w*12,top+12+row*16,4,6,(block+w)%4<beacons?'#efc588ad':'#657b9480');
+    }
+  }
+  ctx.restore();
+}
 function districtDepth(ctx,game,offset,span){
   const {level,room,index,time}=game,accent=room?.layout.tint||level.trim;
   const gap=room?250:index===4?200:310;
@@ -246,6 +302,7 @@ function hiddenScenery(ctx,game,offset,span){
 function geometry(ctx,game,offset,span){
   const {level,room}=game,layout=room?.layout||game.layout,accent=room?.layout.tint||level.trim;
   interiorDepth(ctx,game,offset,span);
+  nightLandmarks(ctx,game,offset,span);
   districtDepth(ctx,game,offset,span);
   for(const zone of layout.zones)zoneArt(ctx,zone,game.time);
   for(const plank of layout.platforms)if(!plank.fragile||game.boss?.phase!==2)terrain(ctx,game,plank,offset,span);
@@ -259,7 +316,16 @@ function geometry(ctx,game,offset,span){
     return;
   }
   for(const item of layout.hazards)forecast(ctx,item,game.time);
-  for(const item of layout.snacks)if(!item.got)snack(ctx,item.x,item.y,game.time);
+  for(const item of layout.snacks)if(!item.got){
+    if(item.beacon){
+      ctx.save();ctx.translate(item.x,item.y);
+      const pulse=(game.time*.7)%1;
+      ctx.strokeStyle='#8cfff1';ctx.globalAlpha=1-pulse;
+      ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,19+10*pulse,0,Math.PI*2);ctx.stroke();
+      ctx.globalAlpha=.9;ctx.rotate(Math.PI/4);ctx.fillStyle='#163f51';ctx.fillRect(-14,-14,28,28);ctx.strokeRect(-14,-14,28,28);ctx.restore();
+    }
+    snack(ctx,item.x,item.y,game.time);
+  }
   if(!game.free){const pos=caseMarker(game.index);marker(ctx,{x:pos,y:FLOOR,mark:'▤'},game.save.evidence.includes(game.index),'#a0e9fc');}
   hiddenScenery(ctx,game,offset,span);
   for(const plate of layout.plates){box(ctx,plate-20,FLOOR-6,40,5,occupied(game,plate)?'#9cf3ba':'#edab69');label(ctx,'◆',plate,FLOOR-15,'#ffedb8',11);}

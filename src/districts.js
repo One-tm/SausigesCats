@@ -19,7 +19,7 @@ export function districtLayout(index){
  const layout=configs[index];
  const extras=index===0?[[250,375],[303,375],[442,330],[508,330],[598,370],[837,365],[890,365],[1078,445],[1280,443]]:layout.ledges.slice(0,5).map(surface=>[surface.x+surface.w*.48,surface.y-24]);
  return {...layout,platforms:[...layout.ledges,...ground(layout.floor)],key:{x:layout.key[0],y:layout.key[1]},plates:layout.plates||[],switches:layout.switches||[],hazards:layout.hazards||[],zones:layout.zones||[],
-  snacks:[[126,443],[166,443],...extras,[1450,443],[1525,443],[END-115,443]].map(([x,y])=>({x,y}))};
+  snacks:[[126,443],[166,443],...extras,[1450,443],[1525,443],[END-115,443]].map(([x,y],i)=>({x,y,beacon:[2,1+extras.length,2+extras.length].includes(i)}))};
 }
 const rooms=[
  {kind:'climb',name:'Корни фонарного дерева',hint:'Доберитесь до сундука по корням и нажмите «Действие».',ledges:[plank(232,406,144),plank(404,342,142)],chest:[478,342],tint:'#ad744d'},
