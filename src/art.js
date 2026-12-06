@@ -1,7 +1,6 @@
 const ref=(path)=>{const image=new Image();image.src=path;return image;};
 const costumeArt=ref('img/Neon Cat Skin Selection in New York.png');
-const parkArt=ref('img/Sausage Cat Heroes_ Moonlit Showdown.png');
-const portalArt=ref('img/Midnight Cats_ Portal Over Manhattan.png');
+const districtArt=ref('img/Night Shift Districts.png');
 export function whenCostumesReady(callback){if(costumeArt.complete)callback();else costumeArt.addEventListener('load',callback,{once:true});}
 const costumes=[
  [19,175,315,266,[21,285,50,254,83,254,134,277,136,217,151,179,201,210,257,207,283,181,304,221,312,266,316,297,295,322,285,325,306,355,326,331,329,351,303,368,310,398,288,409,289,440,118,440,126,415,87,425,37,421,32,391,62,369,107,386,134,375,134,353,116,344,126,326,143,344,158,333,122,309,83,328,59,346,23,335,60,302,112,299,66,278,43,294]],
@@ -21,18 +20,14 @@ export function paintCostume(ctx,x,y,height,skin,face=1,movement=0){
   ctx.save();ctx.translate(x,y);ctx.scale(face*height/tall*(1+stretch),height/tall*(1-stretch));ctx.translate(-left-width*.56,-top-tall);
   ctx.beginPath();ctx.moveTo(path[0],path[1]);for(let point=2;point<path.length;point+=2)ctx.lineTo(path[point],path[point+1]);ctx.closePath();ctx.clip();ctx.drawImage(costumeArt,left,top,width,tall,left,top,width,tall);ctx.restore();return true;
 }
-const backdrops=[
- [parkArt,1,28,372,373],[portalArt,355,42,336,366],[parkArt,1240,0,432,550],
- [portalArt,1073,371,552,389],[portalArt,1320,28,352,427],[parkArt,330,4,380,223],
- [parkArt,0,137,365,284],[portalArt,1126,317,500,462],[portalArt,695,44,868,706]
-];
-export function paintBackdrop(ctx,index,width,offset,room){
- const [image,sx,sy,sw,sh]=room?[portalArt,1001,362,495,413]:backdrops[index];
- if(!image.complete||!image.naturalWidth)return false;
- const height=510, aspect=width/height;
- const cropWidth=Math.min(sw,sh*aspect),cropHeight=Math.min(sh,sw/aspect);
- const pan=Math.min(.95,.22+offset/2800), x=sx+(sw-cropWidth)*(room?.5:pan),y=sy+(sh-cropHeight)*.47;
- ctx.drawImage(image,x,y,cropWidth,cropHeight,0,0,width,height);
- return true;
+// A two-pixel inset keeps neighbouring paintings out of the sampling footprint.
+export function paintBackdrop(ctx,index,width,offset,room,top,height){
+  if(!districtArt.naturalWidth)return false;
+  const w=districtArt.naturalWidth/3,h=districtArt.naturalHeight/3;
+  const sx=(index%3)*w+2,sy=Math.floor(index/3)*h+2;
+  const scale=Math.max(width/(w-4),height/(h-4))*(room?1.32:1.1);
+  const cropW=width/scale,cropH=height/scale;
+  const pan=room?.7:Math.min(.95,.12+offset/2200);
+  ctx.drawImage(districtArt,sx+(w-4-cropW)*pan,sy+(h-4-cropH)*.46,cropW,cropH,0,top,width,height);
+  return true;
 }
-

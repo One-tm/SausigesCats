@@ -63,10 +63,9 @@ async function checkGameplay(page,mobile){
   await walk(1060);await park.keyboard.press('s');await park.clock.runFor(50);
   await park.getByRole('button',{name:'скамейка',exact:true}).click();assert.match(await park.getByRole('dialog').getByRole('status').innerText(),/не объясняет/);
   await park.getByRole('button',{name:'дерево у фонаря',exact:true}).click();await park.getByRole('button',{name:'Вернуться к поискам'}).click();
-  await park.keyboard.down('a');await park.clock.runFor(350);await park.keyboard.up('a');
-  await park.keyboard.press('w');await park.clock.runFor(690);
-  await park.keyboard.press('w');await walk(725);await park.clock.runFor(360);
-  await park.keyboard.press('w');await walk(560);await park.keyboard.press('w');await walk(665);await park.clock.runFor(900);
+  // Take the lower route. Jump from the bank and land before the next raised ledge.
+  await park.clock.runFor(80);
+  await walk(580);await park.keyboard.press('w');await walk(1020);await park.clock.runFor(650);
   await park.keyboard.press('f');await park.clock.runFor(60);await park.keyboard.press('s');await park.clock.runFor(60);assert.equal(await park.locator('#place').innerText(),'Корни фонарного дерева');
   await park.screenshot({path:'docs/screenshots/secret-park.png'});
   const metro=await browser.newPage({viewport:{width:1280,height:780}});listen(metro);await metro.goto(url);
@@ -449,11 +448,35 @@ async function checkSewer(){
   }
   await p.close();assert.deepEqual(errors,[]);console.log('Sewer solo/co-op, both attacks, Russian voice and late-game passages passed.');
 }
+async function checkDistrictArt(){
+  const page=await browser.newPage({viewport:{width:1100,height:720}});
+  listen(page);await page.goto(url);
+  const frames=[];
+  for(let index=0;index<9;index++){
+    await page.evaluate(i=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{index:i,count:1,checkpoint:false}})),index);
+    await page.reload();
+    await page.getByRole('button',{name:'Продолжить'}).click();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    frames.push(await page.evaluate(()=>({title:document.querySelector('#place').textContent,image:document.querySelector('#world').toDataURL()})));
+  }
+  const board=await browser.newPage({viewport:{width:1500,height:1020},deviceScaleFactor:1});
+  await board.setContent('<style>*{box-sizing:border-box}body{margin:0;background:#121b26;display:grid;grid-template-columns:repeat(3,1fr);gap:2px;font:600 18px system-ui;color:#eadcc6}figure{margin:0}img{width:100%;height:296px;display:block;object-fit:cover}figcaption{height:42px;padding:8px 14px}</style>');
+  await board.evaluate(async frames=>{
+    for(const frame of frames){
+      const fig=document.createElement('figure'), pic=new Image(), title=document.createElement('figcaption');
+      pic.src=frame.image;await pic.decode();title.textContent=frame.title;
+      fig.append(pic,title);document.body.append(fig);
+    }
+  },frames);
+  await board.screenshot({path:'docs/screenshots/districts-2d.png'});
+  assert.deepEqual(errors,[]);await page.close();await board.close();
+}
 try{
   const {page,mobile}=await checkMenus();
   assert.deepEqual(errors,[]);
   console.log('Menu version passed: desktop, narrow touch viewport, offline; menu screenshots saved.');
-  if(process.argv.includes('--sewer-only'))await checkSewer();
+  if(process.argv.includes('--district-art'))await checkDistrictArt();
+  else if(process.argv.includes('--sewer-only'))await checkSewer();
   else if(process.argv.includes('--square-only'))await checkSquare();
   else if(process.argv.includes('--night-only')){await checkNight(page,mobile);await checkSquare();await checkSewer();}
   else if(!process.argv.includes('--menu-only'))await checkGameplay(page,mobile);

@@ -4,7 +4,7 @@ const read=path=>readFile(new URL(path,root),'utf8');
 const png=async name=>'data:image/png;base64,'+(await readFile(new URL(`img/${name}`,root))).toString('base64');
 let css=await read('styles.css');
 for(const match of [...css.matchAll(/url\("\.\/img\/([^"]+)"\)/g)])css=css.replace(match[0],`url("${await png(match[1])}")`);
-const sources=await Promise.all(['data','districts','story','hunts','engine','art','render','audio','gamepad','version','night-campaign','market-dialogue','market-devourer','metro','square','passages','sewer','chapter3d','night-render','night-voice','night-ui','main'].map(name=>read(`src/${name}.js`)));
+const sources=await Promise.all(['data','districts','story','hunts','engine','art','surfaces','render','audio','gamepad','version','night-campaign','market-dialogue','market-devourer','metro','square','passages','sewer','chapter3d','night-render','night-voice','night-ui','main'].map(name=>read(`src/${name}.js`)));
 let js=sources.map(source=>source.replace(/^import .*\r?\n/gm,'').replace(/^export /gm,'')).join('\n');
 for(const match of new Set([...js.matchAll(/'img\/([^']+\.png)'/g)].map(item=>item[1])))js=js.replaceAll(`'img/${match}'`,`'${await png(match)}'`);
 for(const match of new Set([...js.matchAll(/'audio\/(?:market|metro|square|sewer)\/[^']+\.mp3'/g)].map(item=>item[0]))){
