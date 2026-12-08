@@ -81,6 +81,18 @@ async function checkGameplay(page,mobile){
   await cross(55,1240);await cross(52,835);await park.keyboard.press('s');await park.clock.runFor(65);
   await walk(565);
   assert.equal(await park.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).run.arena),true);
+  for(const [index,name,snapshot] of [[3,'Глубокий коллектор','sewer-descent-2d'],[5,'Подъём на небоскрёб','rooftop-climb-2d']]){
+    await park.evaluate(i=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:i,checkpoint:true}})),index);
+    await park.reload();await park.getByRole('button',{name:'Продолжить'}).click();await park.clock.runFor(90);
+    await walk(726);await park.keyboard.press('s');await park.clock.runFor(300);
+    assert.equal(await park.locator('#place').innerText(),name);
+    if(index===3){await walk(645);await park.clock.runFor(350);await walk(475);await park.clock.runFor(150);}
+    else{
+      await walk(394);await park.keyboard.down('d');await park.keyboard.press('w');await park.clock.runFor(265);
+      await park.keyboard.press('w');await park.clock.runFor(100);await park.keyboard.up('d');await park.clock.runFor(480);
+    }
+    await park.screenshot({path:`docs/screenshots/${snapshot}.png`});
+  }
   const metro=await browser.newPage({viewport:{width:1280,height:780}});listen(metro);await metro.goto(url);
   await metro.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:1,checkpoint:false}})));
   await metro.reload();await metro.clock.install();await metro.getByRole('button',{name:'Продолжить'}).click();
@@ -99,10 +111,16 @@ async function checkGameplay(page,mobile){
   for(let attempt=0;attempt<220;attempt++){
     await final.clock.runFor(500);
     const objective=await final.locator('#objective').innerText();
-    if(!sawPhase&&objective.includes('фаза 2')){sawPhase=true;await final.screenshot({path:'docs/screenshots/final.png'});}
-    if(await final.getByRole('heading',{name:'Город спасён!'}).isVisible())break;
+    if(objective.includes('фаза 2')){sawPhase=true;await final.screenshot({path:'docs/screenshots/final.png'});break;}
   }
-  await final.keyboard.up('g');assert.ok(sawPhase);assert.ok(await final.getByRole('heading',{name:'Город спасён!'}).isVisible());
+  await final.keyboard.up('g');assert.ok(sawPhase);
+  await final.clock.runFor(1750);
+  for(const [travel,progress] of [[0,'1/3'],[765,'2/3'],[700,null]]){
+    if(travel){await final.keyboard.down('d');await final.clock.runFor(travel);await final.keyboard.up('d');}
+    await final.keyboard.press('s');await final.clock.runFor(80);
+    if(progress)assert.match(await final.locator('#objective').innerText(),new RegExp(progress));
+  }
+  assert.ok(await final.getByRole('heading',{name:'Город спасён!'}).isVisible());
   await final.getByRole('button',{name:'Отключить насос и ждать рассвета'}).click();assert.ok(await final.getByText('Хранитель находит киоск по голосу Маи',{exact:false}).isVisible());
   await final.getByRole('button',{name:'Исследовать вдвоём'}).click();await final.getByRole('button',{name:'Карта города'}).click();
   await final.getByRole('button',{name:'Крыши небоскрёбов'}).click();assert.equal(await final.locator('#place').innerText(),'Крыши небоскрёбов');

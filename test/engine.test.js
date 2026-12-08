@@ -39,23 +39,86 @@ test('co-op boost and checkpoint survive a fall',()=>{
   at(first,1420);at(second,1460);step(game,[{use:true},{}],delta);assert.ok(second.vy<-500);assert.equal(game.checkpoint,1410);
   at(first,990,660);step(game,[],delta);assert.equal(first.x,1410);
 });
-for(const [index,level] of LEVELS.entries()){
-  if(!level.boss)continue;
-  test(`${level.boss}: warns, takes damage and clears`,()=>{
-    const save=defaultSave(),game=createGame(save,1,index,false,'arena'),[cat]=game.players,boss=game.boss;
-    at(cat,ARENA_FLAG+180);step(game,[],delta);assert.ok(boss.active);
-    run(game,index===8?4.6:1.9);assert.ok(game.events.some(event=>event.type==='warn'));
-    assert.ok(!boss.open);const guardedHp=boss.hp;
-    at(cat,boss.x-65);step(game,[{attack:true}],delta);assert.equal(boss.hp,guardedHp);
-    for(let count=0;count<120&&!boss.dead;count++){
-      at(cat,boss.x-65);cat.face=1;run(game,.37,[{attack:true,special:true}]);
-      if(index===8&&boss.phase===2&&!boss.dead)assert.equal(save.win,false);
+const arenaCases=[
+  [0,'pastry',({game,cat,boss})=>{
+    while(!boss.dead){
+      const pie=game.shots.find(shot=>shot.kind==='pastry'&&shot.warning<=0);
+      if(pie){at(cat,pie.x-45);cat.hit=0;step(game,[{attack:true}],delta);}
+      else at(cat,boss.x-155);
+      run(game,.18);
+      assert.ok(game.time<15,'the pan must take damage from reflected pies');
     }
-    assert.ok(boss.dead);assert.ok(save.bosses.includes(index));
-    if(index===8){assert.equal(boss.phase,2);assert.ok(game.events.some(event=>event.type==='phase'));assert.ok(save.unlocked.includes(9));assert.ok(save.win);}
-    else{at(cat,END);step(game,[{use:true}],delta);assert.ok(game.exit);}
+  }],
+  [1,'magnet',({game,cat,boss})=>{
+    for(const cell of boss.props){at(cat,cell.x-65,cell.y+34);cat.face=1;cat.special=0;run(game,.13,[{special:true}]);assert.ok(cell.done);}
+  }],
+  [2,'feather',({game,cat,boss})=>{
+    for(let strike=0;strike<3;strike++){at(cat,boss.x,boss.y-58);cat.vy=220;step(game,[],delta);run(game,.2);}
+  }],
+  [3,'flood',({game,cat,boss})=>{
+    for(const valve of boss.props){at(cat,valve.x);step(game,[{use:true}],delta);run(game,.25);assert.ok(valve.done);}
+  }],
+  [4,'charge',({game,cat,boss})=>{
+    assert.ok(boss.charge);run(game,1.3);assert.ok(boss.props[0].done);
+    at(cat,3540);run(game,3.8);assert.ok(boss.props[1].done);
+  }],
+  [5,'wisp',({game,cat,boss})=>{
+    at(cat,boss.props[0].x);step(game,[{use:true}],delta);assert.ok(boss.reveal>0);
+    for(let strike=0;strike<3;strike++){at(cat,boss.x-50);run(game,.35,[{attack:true}]);}
+  }],
+  [8,'crownRay',({game,cat,boss})=>{
+    for(let strike=0;strike<10&&boss.phase===1;strike++){at(cat,boss.x-58);run(game,.35,[{attack:true}]);}
+    assert.equal(boss.phase,2);assert.equal(game.save.win,false);
+    run(game,1.7);at(cat,boss.x-50);step(game,[{attack:true}],delta);assert.equal(boss.hp,3);
+    for(const rune of boss.props){at(cat,rune.x);step(game,[{use:true}],delta);run(game,.25);assert.ok(rune.done);}
+  }]
+];
+for(const [index,attack,win] of arenaCases){
+  test(`${LEVELS[index].boss}: ${attack} and its own victory condition`,()=>{
+    const game=createGame(defaultSave(),1,index,false,'arena'),[cat]=game.players,{boss}=game;
+    at(cat,3025);run(game,index===8?4.65:1.9);
+    assert.ok(attack==='charge'?boss.charge:game.shots.some(shot=>shot.kind===attack));
+    if(index!==8){at(cat,boss.x-50);step(game,[{attack:true}],delta);assert.equal(boss.hp,boss.max);}
+    win({game,cat,boss});assert.ok(boss.dead);assert.ok(game.save.bosses.includes(index));
+    if(index===8)assert.ok(game.save.win&&game.save.unlocked.includes(9));
+    else{at(cat,END);run(game,.26);step(game,[{use:true}],delta);assert.ok(game.exit);}
   });
 }
+test('ordinary enemies patrol every district and can be stomped or shot',()=>{
+  for(const index of LEVELS.keys())assert.equal(createGame(defaultSave(),1,index).enemies.length,3);
+  const game=createGame(defaultSave()),[cat]=game.players,[walker,flier]=game.enemies;
+  at(cat,walker.x,FLOOR-29);cat.vy=150;step(game,[],delta);
+  assert.equal(walker.hp,0);assert.ok(cat.vy<0);assert.equal(game.snacks,1);
+  at(cat,flier.x-47,flier.y+19);run(game,.10,[{special:true}]);assert.equal(flier.hp,0);
+});
+test('four vertical detours are traversable with normal controls and rejoin the second relay',()=>{
+  for(const index of [0,3,4,5]){
+    const game=createGame(defaultSave(),1,index,false,true),[streetCat]=game.players;
+    at(streetCat,1600);step(game,[{use:true}],delta);
+    const [cat]=game.players;
+    const tick=input=>step(game,[input],delta);
+    const steer=target=>({right:target-cat.x>2,left:cat.x-target>2});
+    function walk(target,limit=260){
+      for(let frame=0;frame<limit;frame++){
+        const distance=Math.abs(target-cat.x);tick(steer(target));
+        if(distance<3&&cat.grounded)break;
+      }
+    }
+    if(game.branch.down){
+      walk(285,120);walk(410,120);walk(340);tick({use:true});
+      walk(450,66);walk(420);tick({use:true});
+      assert.deepEqual(game.room.progress,[0,1]);walk(630);tick({use:true});
+    }else{
+      for(const [target,bank] of [[315,218],[455,340],[289,420],[446,310],[588,460],[447,575],[607,477]]){
+        walk(bank);
+        for(let frame=0;frame<104;frame++)tick({...steer(target),jump:frame===0||frame===32});
+        tick({use:true});
+      }
+    }
+    assert.equal(game.room,null);assert.ok(game.branchCleared);assert.equal(streetCat.x,2390);
+    assert.deepEqual([...game.relays],[0]);assert.equal(game.snacks,5);
+  }
+});
 test('free exploration, skin-gated secrets, save round trip',()=>{
   const save=defaultSave();const game=createGame(save,2,8,true);
   assert.equal(game.boss,null);assert.ok(game.gate);assert.equal(SKINS.length,10);
@@ -91,7 +154,7 @@ test('all nine new routes can be crossed from the middle flag with ordinary inpu
         if(Math.abs(distance)<5&&cat.grounded)return;
         const fromBank=cat.x>=jumpAt&&cat.grounded&&frame-firstJump>100;
         if(fromBank)firstJump=frame;
-        step(game,[{right:distance>5,left:distance< -5,jump:fromBank||frame===firstJump+25}],delta);
+        step(game,[{right:distance>5,left:distance< -5,jump:fromBank||frame===firstJump+25,attack:true,special:true}],delta);
       }
       assert.fail(`Route ${index+1} cannot reach ${target}`);
     }
