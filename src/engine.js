@@ -1,33 +1,38 @@
 import {HUNTS,HUNT_ACTION} from './hunts.js';
 import {caseMarker,RADIO_REPORTS} from './story.js';
-import {districtLayout,hazardPhase,secretLayout} from './districts.js';
-import {collect, END, FLOOR, LEVELS} from './data.js';
+import {CIRCUIT_GATE,districtLayout,hazardPhase,secretLayout} from './districts.js';
+import {ARENA_FLAG,ARENA_OFFSET,collect, END, FLOOR, LEVELS,MID_FLAG} from './data.js';
 
 const near=(point,target,distance)=>Math.abs(point-target)<=distance;
-const avatars=(count,start=82)=>Array.from({length:count},(_,id)=>({id,x:start+id*40,y:FLOOR,vx:0,vy:0,face:1,hp:5,jumps:0,grounded:true,inv:0,hit:0,special:0,dash:0,down:0,mo:0,shot:0,ride:null,lift:0}));
+const avatars=(count,start=82)=>Array.from({length:count},(_,id)=>({id,x:start+id*40,y:FLOOR,vx:0,vy:0,face:1,hp:5,jumps:0,grounded:true,inv:0,hit:0,special:0,dash:0,airDash:false,land:0,stride:0,down:0,mo:0,shot:0,ride:null,lift:0}));
 export function createGame(save,count=1,index=0,free=false,checkpoint=false){
   const level=LEVELS[index], layout=districtLayout(index);
-  return {save,count,index,free,level,layout,players:avatars(count,checkpoint?1410:82),time:0,hunt:HUNTS[index],checkpoint:checkpoint?1410:82,gate:checkpoint||free||!layout.gate,soloPlate:0,switchProgress:[],
-    boss:!free&&level.boss?{x:1840,y:FLOOR,hp:index===8?108:58+index*4,max:index===8?108:58+index*4,phase:1,clock:0,attack:0,flash:0,intro:0,active:false,dead:false}:null,
+  const flag=checkpoint==='arena'?ARENA_FLAG:checkpoint?MID_FLAG:82;
+  return {save,count,index,free,level,layout,players:avatars(count,flag),time:0,hunt:HUNTS[index],checkpoint:flag,gate:!!checkpoint||free||!layout.gate,soloPlate:0,switchProgress:[],relays:new Set(flag===ARENA_FLAG?[0,1]:[]),crumbles:new Map(),
+    boss:!free&&level.boss?{x:1840+ARENA_OFFSET,y:FLOOR,hp:index===8?108:58+index*4,max:index===8?108:58+index*4,phase:1,clock:0,attack:0,round:0,open:false,flash:0,intro:0,active:false,dead:false}:null,
     particles:[],shots:[],events:[],room:null,beacons:0,snacks:0,complete:false,exit:false};
 }
 const emit=(game,type,text)=>game.events.push({type,text});
 function burst(game,x,y,color){for(let index=0;index<9;index++)game.particles.push({x,y,vx:Math.cos(index*2.4)*(50+index*12),vy:Math.sin(index*2.4)*120-45,life:.5+index*.025,color});}
-function reset(player,x){Object.assign(player,{x,y:FLOOR,vx:0,vy:0,hp:5,inv:1.6,jumps:0,grounded:true,down:0,ride:null,lift:0});}
+function reset(player,x){Object.assign(player,{x,y:FLOOR,vx:0,vy:0,hp:5,inv:1.6,jumps:0,grounded:true,down:0,ride:null,lift:0,dash:0,airDash:false,land:0});}
 function damage(game,player){if(player.inv>0||player.hp<=0||player.dash>.1)return;player.hp--;player.inv=1.25;player.vy=-270;player.grounded=false;burst(game,player.x,player.y-25,'#ff8b7a');emit(game,'hurt');if(!player.hp){player.down=game.count===1?3:5;emit(game,'notice',game.count>1?'Подойдите и нажмите «Действие», чтобы помочь!':'Возвращаемся к флажку…');}}
 function ping(game,boss,amount){
   if(boss.intro>0||!boss.active||boss.dead)return;
+  if(!boss.open){emit(game,'shield');return;}
   boss.hp=Math.max(0,boss.hp-amount);boss.flash=.17;burst(game,boss.x,boss.y-58,'#fce29c');emit(game,'hit');
   if(boss.hp>0)return;
   game.shots=game.shots.filter(shot=>shot.friendly);
-  if(game.index===8&&boss.phase===1){boss.phase=2;boss.hp=144;boss.max=144;boss.intro=2;boss.clock=0;boss.attack=0;emit(game,'phase','Фаза 2 · Корона пробудилась!');return;}
+  if(game.index===8&&boss.phase===1){boss.phase=2;boss.hp=144;boss.max=144;boss.intro=2;boss.clock=0;boss.attack=0;boss.round=0;boss.open=false;emit(game,'phase','Фаза 2 · Корона пробудилась!');return;}
   boss.dead=true;collect(game.save.bosses,game.index);
   if(game.index===8){game.save.win=true;collect(game.save.unlocked,9);collect(game.save.levels,game.index);game.complete=true;emit(game,'victory',game.level.hint);}
   else {collect(game.save.evidence,game.index);emit(game,'cleared',game.level.hint);}
 }
+const bossCombos={arc:['arc','slam'],beam:['beam','wave'],rain:['rain','ghost'],wave:['wave','slam'],slam:['slam','wave'],ghost:['ghost','rain'],king:['wave','beam']};
 function bossAttack(game,boss){
-  const pattern=boss.phase===2?['rain','wave','slam'][boss.attack%3]:game.level.pattern==='king'?['wave','beam','slam'][boss.attack%3]:game.level.pattern;
-  const target=game.players.filter(player=>player.hp&&player.x>1430).sort((first,second)=>Math.abs(first.x-boss.x)-Math.abs(second.x-boss.x))[0];
+  const combo=boss.phase===2?['rain','wave','slam']:bossCombos[game.level.pattern];
+  const pattern=combo[(boss.round+boss.attack)%combo.length];
+  const targets=game.players.filter(player=>player.hp&&player.x>=ARENA_FLAG-10);
+  const target=targets[(boss.round+boss.attack)%targets.length];
   if(!target)return;
   const shoot=(x,y,vx,vy,kind,gravity=0,warning=0)=>game.shots.push({x,y,vx,vy,kind,gravity,warning:warning+.14,life:warning+4.14,friendly:false});
   const direction=Math.sign(target.x-boss.x)||-1;
@@ -37,7 +42,21 @@ function bossAttack(game,boss){
   if(pattern==='wave'){for(const side of [-1,1])shoot(boss.x,FLOOR-20,side*(boss.phase===2?365:300),0,'wave',0,.48);}
   if(pattern==='slam'){for(const offset of [0,125*direction])shoot(target.x+offset,180,0,650,'slam',0,.75);}
   if(pattern==='ghost'){shoot(boss.x,FLOOR-56,direction*240,-25,'ghost',0,.32);shoot(boss.x,FLOOR-105,direction*310,70,'ghost',0,.65);}
-  boss.attack++;emit(game,'warn');
+  emit(game,'warn');
+}
+function updateBoss(game,boss,delta){
+  boss.intro=Math.max(0,boss.intro-delta);boss.flash=Math.max(0,boss.flash-delta);
+  if(boss.intro>0)return;
+  boss.clock+=delta;
+  const fast=boss.phase===2||boss.hp<=boss.max/2;
+  const volleys=fast?[.16,1.05,1.9]:[.22,1.4];
+  while(boss.attack<volleys.length&&boss.clock>=volleys[boss.attack]){bossAttack(game,boss);boss.attack++;}
+  boss.open=boss.clock>=(fast?2.76:2.55);
+  const center=1840+ARENA_OFFSET;
+  const target=center+Math.sin(boss.round*2.15)*(fast?140:95);
+  boss.x+=Math.sign(target-boss.x)*Math.min(Math.abs(target-boss.x),(fast?175:125)*delta);
+  boss.y=FLOOR-(game.level.pattern==='rain'||game.level.pattern==='ghost'?24+Math.sin(game.time*3)*16:0);
+  if(boss.clock>=5.2){boss.clock=0;boss.attack=0;boss.round++;boss.open=false;}
 }
 function enterRoom(game){
   if(game.level.requires!==undefined&&!game.save.skins.slice(0,game.count).includes(game.level.requires)){emit(game,'notice',`Нужен особый костюм: ${game.level.requires===3?'Робокот 3000':'Тёмный король'}.`);return;}
@@ -101,13 +120,13 @@ function terrainForce(game,player){
 }
 function updatePlayer(game,player,input,delta){
   const room=game.room,boss=game.boss;
-  for(const timer of ['inv','hit','special','dash','mo','shot','lift'])player[timer]=Math.max(0,player[timer]-delta);
+  for(const timer of ['inv','hit','special','dash','mo','shot','lift','land'])player[timer]=Math.max(0,player[timer]-delta);
   if(!player.hp){player.down-=delta;if(player.down<=0)reset(player,room?110:game.checkpoint);return;}
   const direction=Number(!!input.right)-Number(!!input.left);
   if(direction)player.face=direction;
   player.vx=(player.dash>.08?player.face*690:direction*262);
-  if(input.dash&&player.dash===0){player.dash=.37;player.vx=player.face*690;emit(game,'dash');burst(game,player.x,player.y-20,'#8cedff');}
-  if(input.jump&&player.jumps<2){player.vy=player.jumps?-500:-565;player.jumps++;player.grounded=false;player.ride=null;emit(game,'jump');}
+  if(input.jump&&player.jumps<2){player.vy=player.jumps?-500:-565;player.jumps++;player.grounded=false;player.ride=null;player.dash=Math.min(player.dash,.08);emit(game,'jump');}
+  if(input.dash&&player.dash===0&&!player.airDash){player.airDash=!player.grounded;player.dash=.37;player.vx=player.face*690;emit(game,'dash');burst(game,player.x,player.y-20,'#8cedff');}
   if(input.attack&&player.hit===0){player.hit=.32;emit(game,'paw');if(room)touchRoom(game,player,'attack');else huntAction(game,player,'attack');if(!room&&boss&&!boss.dead&&near(player.x,boss.x,129)&&player.y>FLOOR-167)ping(game,boss,9);}
   if(input.special&&player.special===0){player.special=1.12;player.shot=.25;emit(game,'magic');if(!room&&!huntAction(game,player,'special'))game.shots.push({x:player.x+player.face*23,y:player.y-34,vx:player.face*555,vy:0,life:1.08,friendly:true});}
   if(input.use&&player.mo===0){
@@ -116,6 +135,10 @@ function updatePlayer(game,player,input,delta){
     if(friend&&!friend.hp){reset(friend,player.x+player.face*29);emit(game,'secret','Напарник снова на лапах!');}
     else if(room&&player.x<169){game.players=room.players;game.room=null;return;}
     else if(room&&touchRoom(game,player,'use')){return;}
+    else if(!room&&!game.free&&game.relays.size<game.layout.relays.length&&game.layout.relays.some((relay,index)=>{
+      if(!nearNode(player,relay,48)||game.relays.has(index))return false;
+      game.relays.add(index);emit(game,'gate',game.relays.size===2?'Цепь замкнута. Проход открыт!':'Реле включено. Найдите второе.');return true;
+    })){return;}
     else if(!room&&districtSwitch(game,player)){return;}
     else if(!room&&nearNode(player,game.hunt.note,27)){collect(game.save.huntNotes,game.index);emit(game,'riddle');return;}
     else if(!room&&huntAction(game,player,'use')){return;}
@@ -133,15 +156,24 @@ function updatePlayer(game,player,input,delta){
   const oldY=player.y;
   player.x=Math.min(room?720:END+28,Math.max(26,player.x+(player.vx+force)*delta));
   if(!room&&!game.gate&&oldX<=game.layout.gate&&player.x>game.layout.gate-20)player.x=game.layout.gate-20;
-  player.vy=Math.min(960,player.vy+1510*delta);player.y+=player.vy*delta;player.grounded=false;player.ride=null;
+  if(!room&&!game.free&&game.relays.size<game.layout.relays.length&&oldX<=CIRCUIT_GATE&&player.x>CIRCUIT_GATE-20)player.x=CIRCUIT_GATE-20;
+  const wasGrounded=player.grounded;
+  if(wasGrounded)player.stride+=Math.abs(player.x-oldX)*.065;
+  player.vy=!wasGrounded&&player.dash>.16?0:Math.min(960,player.vy+1510*delta);player.y+=player.vy*delta;player.grounded=false;player.ride=null;
   const surfaces=room?room.layout.platforms:game.layout.platforms;
   for(const plank of surfaces){
-    if(plank.fragile&&boss?.phase===2)continue;
+    if(plank.fragile&&boss?.phase===2||crumbleState(game,plank)==='gone')continue;
     const x=platformX(plank,game.time),y=platformY(plank,game.time);
     const landingY=Math.max(y,platformY(plank,game.time-delta));
-    if(player.vy>=0&&oldY<=landingY+.5&&player.y>=y&&player.x>x-12&&player.x<x+plank.w+12){player.y=y;player.vy=0;player.jumps=0;player.grounded=true;player.ride=plank;break;}
+    if(player.vy>0&&oldY<=landingY+.5&&player.y>=y&&player.x>x-12&&player.x<x+plank.w+12){
+      if(!wasGrounded&&player.vy>140){player.land=.16;burst(game,player.x,y,'#b3a58a');}
+      player.y=y;player.vy=0;player.jumps=0;player.airDash=false;player.grounded=true;player.ride=plank;
+      if(plank.crumble&&!game.crumbles.has(plank))game.crumbles.set(plank,game.time);
+      break;
+    }
   }
-  if(player.y>650){damage(game,player);if(player.hp)Object.assign(player,{x:room?110:game.checkpoint,y:FLOOR,vx:0,vy:0,jumps:0,grounded:true,ride:null});else Object.assign(player,{x:room?110:game.checkpoint,y:FLOOR});}
+  if(!room&&player.grounded&&player.y===FLOOR&&game.layout.springs.some(x=>near(player.x,x,19))){player.vy=-735;player.grounded=false;player.ride=null;emit(game,'jump');burst(game,player.x,FLOOR,'#9bfbcb');}
+  if(player.y>650){damage(game,player);Object.assign(player,{x:room?110:game.checkpoint,y:FLOOR,vx:0,vy:0,jumps:0,dash:0,airDash:false,grounded:true,ride:null});}
   if(room){touchRoom(game,player,'touch');return;}
   for(const hazard of game.layout.hazards){if(player.x>=hazard.x&&player.x<=hazard.x+hazard.w&&player.y>FLOOR-(hazard.kind==='train'?56:43)&&hazardPhase(hazard,game.time)==='active')damage(game,player);}
   for(const snack of game.layout.snacks){if(!snack.got&&near(player.x,snack.x,25)&&near(player.y-26,snack.y,29)){snack.got=true;game.snacks++;if(snack.beacon){
@@ -152,13 +184,20 @@ function updatePlayer(game,player,input,delta){
       }else emit(game,'signal',`Маяк ${game.beacons}/3 · зажгите три, чтобы поймать эфир и восстановить сердце.`);
     }else emit(game,'coin');
     burst(game,snack.x,snack.y,'#ffb079');}}
-  if(player.x>=1410&&game.checkpoint!==1410){game.checkpoint=1410;emit(game,'checkpoint','Контрольная точка!');}
+  if(player.x>=ARENA_FLAG&&game.checkpoint<ARENA_FLAG){game.checkpoint=ARENA_FLAG;emit(game,'arena','Новая контрольная точка!');}
+  else if(player.x>=MID_FLAG&&game.checkpoint<MID_FLAG){game.checkpoint=MID_FLAG;emit(game,'checkpoint','Контрольная точка!');}
+}
+export function crumbleState(game,plank){
+  const started=game.crumbles.get(plank);
+  if(started===undefined)return 'solid';
+  return game.time-started<.53?'shaking':'gone';
 }
 export const platformY=(plank,time)=>plank.y+Math.sin(time*1.2+(plank.x%29)/14)*(plank.lift||0);
 export const platformX=(plank,time)=>plank.x+Math.sin(time*1.55)* (plank.motion||0);
 export const occupied=(game,plate)=>game.players.some(player=>player.hp&&player.grounded&&near(player.x,plate,24)&&player.y===FLOOR);
 export function step(game,inputs,delta){
   game.time+=delta;
+  for(const [surface,started] of game.crumbles)if(game.time-started>=2.8)game.crumbles.delete(surface);
   game.soloPlate=Math.max(0,game.soloPlate-delta);
   const original=game.players;
   for(const player of original){updatePlayer(game,player,inputs[player.id]||{},delta);if(game.players!==original)break;}
@@ -167,8 +206,8 @@ export function step(game,inputs,delta){
     if(!game.gate&&game.layout.mechanic==='plates'&&(game.count===1?game.soloPlate>0:game.layout.plates.every(plate=>occupied(game,plate)))){game.gate=true;emit(game,'gate','Ворота открыты!');}
     const boss=game.boss;
     if(boss&&!boss.dead){
-      if(!boss.active&&game.players.some(player=>player.x>1508)){boss.active=true;boss.intro=game.index===8?4:1.3;emit(game,'boss',game.index===8?'Хранитель: «Я зажигал ваши фонари. Потом всем стало всё равно. Посмотрим, как вам понравится город без света!»':`${game.level.boss} преграждает путь!`);}
-      if(boss.active){boss.intro=Math.max(0,boss.intro-delta);boss.flash=Math.max(0,boss.flash-delta);if(boss.intro===0){boss.clock+=delta;boss.x=1840+Math.sin(boss.clock*.9)*(boss.phase===2?110:69);boss.y=FLOOR-(game.level.pattern==='rain'||game.level.pattern==='ghost'?24+Math.sin(boss.clock*2)*16:0);if(boss.clock>boss.attack*(boss.phase===2?1.7:2.35)+1.1)bossAttack(game,boss);}}
+      if(!boss.active&&game.players.some(player=>player.x>1508+ARENA_OFFSET)){boss.active=true;boss.intro=game.index===8?4:1.3;emit(game,'boss',game.index===8?'Хранитель: «Я зажигал ваши фонари. Потом всем стало всё равно. Посмотрим, как вам понравится город без света!»':`${game.level.boss} преграждает путь!`);}
+      if(boss.active)updateBoss(game,boss,delta);
     }
     for(const shot of game.shots){shot.life-=delta;if(shot.warning>0){shot.warning-=delta;continue;}shot.x+=shot.vx*delta;shot.y+=shot.vy*delta;shot.vy+=(shot.gravity||0)*delta;
       if(shot.friendly){if(boss&&!boss.dead&&near(shot.x,boss.x,game.index===8?76:53)&&shot.y<boss.y&&shot.y>boss.y-(game.index===8?192:120)){ping(game,boss,15);shot.life=0;}}

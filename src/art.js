@@ -14,11 +14,17 @@ const costumes=[
  [1008,524,277,295,[1010,730,1011,710,1034,686,1058,675,1086,678,1106,698,1102,724,1088,743,1085,770,1105,777,1109,739,1128,712,1145,680,1115,671,1088,649,1083,619,1090,590,1091,551,1105,525,1124,530,1160,555,1203,550,1234,525,1249,542,1259,580,1274,601,1283,626,1278,648,1259,669,1237,681,1250,709,1261,744,1255,774,1261,801,1254,816,1107,818,1102,799,1071,794,1055,779,1047,757,1053,728,1040,725,1030,753,1017,748]],
  [1304,493,349,334,[1305,825,1325,799,1361,776,1390,734,1408,701,1384,709,1390,682,1378,689,1394,664,1391,637,1401,612,1409,565,1428,530,1448,535,1455,550,1455,524,1446,508,1473,516,1483,525,1496,494,1513,512,1518,528,1531,535,1549,504,1554,531,1553,546,1567,530,1583,528,1594,556,1599,589,1612,611,1613,647,1605,661,1629,686,1616,685,1628,706,1606,703,1628,730,1646,770,1654,812,1633,817,1581,816,1560,813,1474,818,1422,816,1373,823,1336,818]]
 ];
-export function paintCostume(ctx,x,y,height,skin,face=1,movement=0){
+export function paintCostume(ctx,x,y,height,skin,face=1,movement=0,stride=0){
   if(!costumeArt.complete||!costumeArt.naturalWidth)return false;
   const [left,top,width,tall,path]=costumes[skin], stretch=Math.sin(movement)*.034;
   ctx.save();ctx.translate(x,y);ctx.scale(face*height/tall*(1+stretch),height/tall*(1-stretch));ctx.translate(-left-width*.56,-top-tall);
-  ctx.beginPath();ctx.moveTo(path[0],path[1]);for(let point=2;point<path.length;point+=2)ctx.lineTo(path[point],path[point+1]);ctx.closePath();ctx.clip();ctx.drawImage(costumeArt,left,top,width,tall,left,top,width,tall);ctx.restore();return true;
+  const cuff=Math.floor(tall*.82),half=Math.floor(width/2),feet=tall-cuff;
+  for(const [start,y,span,rows,step] of [[left,top,width,cuff,0],[left,top+cuff,half,feet,stride],[left+half,top+cuff,width-half,feet,-stride]]){
+    ctx.save();ctx.translate(start,y);ctx.transform(1,0,step*.15,1-Math.max(0,step*.28),0,0);ctx.translate(-start,-y);
+    ctx.beginPath();ctx.moveTo(path[0],path[1]);for(let point=2;point<path.length;point+=2)ctx.lineTo(path[point],path[point+1]);ctx.closePath();ctx.clip();
+    ctx.drawImage(costumeArt,start,y,span,rows,start,y,span,rows);ctx.restore();
+  }
+  ctx.restore();return true;
 }
 // A two-pixel inset keeps neighbouring paintings out of the sampling footprint.
 export function paintBackdrop(ctx,index,width,offset,room,top,height){

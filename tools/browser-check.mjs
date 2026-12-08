@@ -68,22 +68,35 @@ async function checkGameplay(page,mobile){
   await walk(580);await park.keyboard.press('w');await walk(1020);await park.clock.runFor(650);
   await park.keyboard.press('f');await park.clock.runFor(60);await park.keyboard.press('s');await park.clock.runFor(60);assert.equal(await park.locator('#place').innerText(),'Корни фонарного дерева');
   await park.screenshot({path:'docs/screenshots/secret-park.png'});
+  await park.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:0,checkpoint:true}})));
+  await park.reload();await park.getByRole('button',{name:'Продолжить'}).click();await park.clock.runFor(80);
+  async function cross(approach,remaining,photo=false){
+    await park.keyboard.down('d');await park.clock.runFor(approach);
+    await park.keyboard.press('w');await park.clock.runFor(210);
+    if(photo)await park.screenshot({path:'docs/screenshots/park-circuit.png'});
+    await park.keyboard.press('w');await park.clock.runFor(remaining);await park.keyboard.up('d');await park.clock.runFor(400);
+  }
+  await cross(975,1480,true);await park.keyboard.press('s');await park.clock.runFor(65);
+  assert.match(await park.locator('#objective').innerText(),/реле 1\/2/);
+  await cross(55,1240);await cross(52,835);await park.keyboard.press('s');await park.clock.runFor(65);
+  await walk(565);
+  assert.equal(await park.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).run.arena),true);
   const metro=await browser.newPage({viewport:{width:1280,height:780}});listen(metro);await metro.goto(url);
   await metro.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:1,checkpoint:false}})));
   await metro.reload();await metro.clock.install();await metro.getByRole('button',{name:'Продолжить'}).click();
   await metro.keyboard.down('d');await metro.clock.runFor(1510);await metro.keyboard.up('d');await metro.clock.runFor(2200);
   assert.match(await metro.locator('#objective').innerText(),/поезде/);await metro.screenshot({path:'docs/screenshots/metro.png'});
-  const museum=await browser.newPage();listen(museum);await museum.goto(url);await museum.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:6,checkpoint:true}})));
+  const museum=await browser.newPage();listen(museum);await museum.goto(url);await museum.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:6,checkpoint:true,arena:true}})));
   await museum.reload();await museum.clock.install();await museum.getByRole('button',{name:'Продолжить'}).click();await museum.keyboard.down('d');await museum.clock.runFor(2690);await museum.keyboard.up('d');await museum.keyboard.press('s');await museum.clock.runFor(50);
   await museum.getByRole('button',{name:'Свет унесла река.',exact:false}).click();assert.match(await museum.getByRole('status').last().innerText(),/противоречит/);
   await museum.getByRole('button',{name:'Свет отвели по кабелю',exact:false}).click();await museum.keyboard.press('s');await museum.clock.runFor(310);await museum.keyboard.press('s');await museum.clock.runFor(40);assert.equal(await museum.locator('#place').innerText(),'Заброшенная фабрика');
   const final=await browser.newPage({viewport:{width:1366,height:768}});listen(final);
-  await final.goto(url);await final.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:8,checkpoint:true}})));
+  await final.goto(url);await final.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:8,checkpoint:true,arena:true}})));
   await final.reload();await final.clock.install();await final.getByRole('button',{name:'Продолжить'}).click();
   await final.keyboard.down('d');await final.clock.runFor(870);await final.keyboard.up('d');
   await final.keyboard.down('g');
   let sawPhase=false;
-  for(let attempt=0;attempt<120;attempt++){
+  for(let attempt=0;attempt<220;attempt++){
     await final.clock.runFor(500);
     const objective=await final.locator('#objective').innerText();
     if(!sawPhase&&objective.includes('фаза 2')){sawPhase=true;await final.screenshot({path:'docs/screenshots/final.png'});}

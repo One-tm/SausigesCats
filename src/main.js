@@ -4,7 +4,7 @@ import {secretLayout} from './districts.js';
 import {whenCostumesReady} from './art.js';
 import {NIGHT_LOG,CASES,caseMarker,endingText,theories,validTheory} from './story.js';
 import {assignPads,mapPad,readPads} from './gamepad.js';
-import {ACTIONS,collect,END,KEY_DEFAULTS,LEVELS,loadSave,persist,SKINS} from './data.js';
+import {ACTIONS,ARENA_FLAG,collect,END,KEY_DEFAULTS,LEVELS,loadSave,MID_FLAG,persist,SKINS} from './data.js';
 import {createGame,step} from './engine.js';
 import {cat,render} from './render.js';
 import {GameAudio,musicTrack} from './audio.js';
@@ -66,7 +66,7 @@ function show(name){
     body.append(button('Убрать в досье',close,'action-button primary'));
   }
   if(name==='journal'){
-    const current=game && !game.free ? {index:game.index,checkpoint:game.checkpoint===1410} : save.run;
+    const current=game && !game.free ? {index:game.index,checkpoint:game.checkpoint>=MID_FLAG} : save.run;
     for(const [index,entry] of NIGHT_LOG.entries()){
       const passed=save.levels.includes(index), active=current?.index===index;
       if(!active&&!passed)continue;
@@ -115,7 +115,7 @@ function show(name){
   if(!dialog.open){focusBefore=document.activeElement;dialog.showModal();}
 }
 function newAdventure(count){save.deduced=false;save.ending=null;start(count);}
-function checkpoint(){if(!game||game.free)return;save.run={count:game.count,index:game.index,checkpoint:game.checkpoint>82};write();}
+function checkpoint(){if(!game||game.free)return;save.run={count:game.count,index:game.index,checkpoint:game.checkpoint>=MID_FLAG,arena:game.checkpoint===ARENA_FLAG};write();}
 function start(count,index=0,free=false,flag=false){
   close();game=createGame(save,count,index,free,flag);el('menu').hidden=true;el('play').hidden=false;el('map').hidden=!free;el('stage').classList.toggle('coop',count===2);clearInput();el('toast').hidden=true;clearTimeout(toastTimer);view=undefined;touchButtons(count);checkpoint();el('pause').focus();audio.set(musicTrack(game));
   sync();
@@ -137,9 +137,13 @@ function sync(){
   let objective=game.layout.hint;
   if(game.room){const room=game.room,task=room.layout;objective=room.got?'Сокровище найдено. Действие у двери слева — выход.':room.ready&&task.kind!=='climb'?'Сундук открыт! Подойдите и нажмите «Действие».':task.hint+(room.progress.length?(' · '+room.progress.length+'/'+task.nodes.length):'');}
   else if(game.free)objective='Город открыт · ищите записки и следы Хранителя';
-  else if(boss?.active&&!boss.dead)objective=boss.intro>0?`${game.level.boss} · приготовьтесь!`:`${game.level.boss} · ${game.index===8?`фаза ${boss.phase} · `:''}уклоняйтесь и атакуйте`;
+  else if(boss?.active&&!boss.dead)objective=boss.intro>0?`${game.level.boss} · приготовьтесь!`:`${game.level.boss} · ${game.index===8?`фаза ${boss.phase} · `:''}${boss.open?'Защита снята — бейте!':'Щит поднят · уклоняйтесь от серии'}`;
   else if(!game.free&&Math.abs(lead.x-caseMarker(game.index))<62&&lead.y>370&&(!boss?.active||boss.dead))objective='Действие у терминала ▤ — изучить улику.';
-  else if(furthest>END-135||boss?.dead||!boss&&furthest>1490)objective='Подойдите к порталу → и нажмите «Действие».';
+  else if(furthest>END-135||boss?.dead||!boss&&furthest>ARENA_FLAG)objective='Подойдите к порталу → и нажмите «Действие».';
+  else if(furthest>=1560&&game.relays.size<game.layout.relays.length){
+    const relay=game.players.some(cat=>cat.hp&&game.layout.relays.some((point,index)=>!game.relays.has(index)&&Math.abs(cat.x-point.x)<48&&cat.y>432));
+    objective=relay?'Нажмите «Действие», чтобы включить реле.':`${game.layout.circuit} · реле ${game.relays.size}/2 · рывок в воздухе помогает над провалами`;
+  }
   else if(game.layout.mechanic==='plates'&&!game.gate&&furthest>=1000)objective=game.count===2?'Встаньте на две плиты одновременно.':'Встаньте на плиту и нажмите «Действие».';
   else if(lead.x<310&&game.index===0)objective='В парке погас свет. Начните с тропы: через ямы поможет двойной прыжок.';
   if(!game.room&&(!boss?.active||boss.dead)){
@@ -180,6 +184,7 @@ function events(){
     audio.play(event.type);toast(event.text,event.type==='broadcast'?10000:4300,event.type==='broadcast');
     if(event.type==='broadcast'&&!save.muted&&save.sfx>0)radioVoice.say(event.text,{repeat:true});
     if(event.type==='checkpoint'){checkpoint();if(!game.free)showLog(true);}
+    if(event.type==='arena')checkpoint();
     if(['evidence','deduction','riddle'].includes(event.type)){write();show(event.type);}
     if(['found','cleared','passage'].includes(event.type))write();
     if(event.type==='found')show('relic');
@@ -233,7 +238,7 @@ dialog.addEventListener('close',()=>{activePanel=null;rebind=null;clearInput();i
 el('journal').onclick=()=>show('journal');el('close').onclick=close;el('pause').onclick=()=>show(game.complete?'win':'pause');el('map').onclick=()=>show('map');
 el('sound').onclick=()=>{save.muted=!save.muted;if(save.muted)radioVoice.stop();audio.update();write();refresh();};
 for(const item of document.querySelectorAll('[data-panel]'))item.onclick=()=>show(item.dataset.panel);
-for(const item of document.querySelectorAll('[data-action]'))item.onclick=()=>{const action=item.dataset.action;if(action==='city')show('city');else if(action==='continue'&&save.run)start(save.run.count,save.run.index,false,save.run.checkpoint);else if(action==='new'||action==='coop'){if(save.run)show('restart');else newAdventure(action==='coop'?2:1);}};
+for(const item of document.querySelectorAll('[data-action]'))item.onclick=()=>{const action=item.dataset.action;if(action==='city')show('city');else if(action==='continue'&&save.run)start(save.run.count,save.run.index,false,save.run.arena?'arena':save.run.checkpoint);else if(action==='new'||action==='coop'){if(save.run)show('restart');else newAdventure(action==='coop'?2:1);}};
 refresh();requestAnimationFrame(loop);
 
 

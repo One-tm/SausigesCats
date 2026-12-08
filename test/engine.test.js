@@ -3,8 +3,8 @@ import {caseMarker,endingText,validTheory} from '../src/story.js';
 import {assignPads,mapPad,readPads} from '../src/gamepad.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultSave,END,FLOOR,LEVELS,loadSave,persist,SKINS} from '../src/data.js';
-import {createGame,platformY,step} from '../src/engine.js';
+import {ARENA_FLAG,defaultSave,END,FLOOR,LEVELS,loadSave,persist,SKINS} from '../src/data.js';
+import {createGame,crumbleState,platformY,step} from '../src/engine.js';
 const delta=1/120;
 function run(game,seconds,inputs=[]){for(let tick=0;tick<Math.round(seconds/delta);tick++)step(game,inputs,delta);}
 function at(player,x,y=FLOOR){Object.assign(player,{x,y,vx:0,vy:0,grounded:y===FLOOR,jumps:0,inv:2});}
@@ -42,9 +42,12 @@ test('co-op boost and checkpoint survive a fall',()=>{
 for(const [index,level] of LEVELS.entries()){
   if(!level.boss)continue;
   test(`${level.boss}: warns, takes damage and clears`,()=>{
-    const save=defaultSave(),game=createGame(save,1,index,false,true),[cat]=game.players,boss=game.boss;
-    at(cat,1720);step(game,[],delta);assert.ok(boss.active);run(game,5.5);assert.ok(game.events.some(event=>event.type==='warn'));
-    for(let count=0;count<48&&!boss.dead;count++){
+    const save=defaultSave(),game=createGame(save,1,index,false,'arena'),[cat]=game.players,boss=game.boss;
+    at(cat,ARENA_FLAG+180);step(game,[],delta);assert.ok(boss.active);
+    run(game,index===8?4.6:1.9);assert.ok(game.events.some(event=>event.type==='warn'));
+    assert.ok(!boss.open);const guardedHp=boss.hp;
+    at(cat,boss.x-65);step(game,[{attack:true}],delta);assert.equal(boss.hp,guardedHp);
+    for(let count=0;count<120&&!boss.dead;count++){
       at(cat,boss.x-65);cat.face=1;run(game,.37,[{attack:true,special:true}]);
       if(index===8&&boss.phase===2&&!boss.dead)assert.equal(save.win,false);
     }
@@ -60,6 +63,51 @@ test('free exploration, skin-gated secrets, save round trip',()=>{
   save.skins[0]=9;run(game,1.15);at(game.players[1],game.layout.door);step(game,[{},{special:true}],delta);step(game,[{},{use:true}],delta);assert.ok(game.room);
   const store=new Map();const storage={setItem:(key,value)=>store.set(key,value),getItem:key=>store.get(key)};
   assert.ok(persist(storage,save));assert.deepEqual(loadSave(storage),save);assert.deepEqual(loadSave(null),defaultSave());
+});
+test('circuit gate requires both persistent team relays and old saves start before it',()=>{
+  for(const count of [1,2])for(let index=0;index<LEVELS.length;index++){
+    const game=createGame(defaultSave(),count,index,false,true),[first,second=first]=game.players;
+    assert.equal(game.checkpoint,1410);assert.equal(game.relays.size,0);
+    at(first,2790);run(game,.3,[{right:true}]);assert.equal(first.x,2790);
+    at(first,2110);step(game,[{use:true}],delta);assert.equal(game.relays.size,1);
+    run(game,.3);at(second,2770);step(game,count===2?[{},{use:true}]:[{use:true}],delta);assert.equal(game.relays.size,2);
+    at(first,ARENA_FLAG);step(game,[],delta);assert.equal(game.checkpoint,ARENA_FLAG);
+    assert.equal(createGame(game.save,count,index,false,'arena').relays.size,2);
+  }
+});
+test('unstable ledges fall after warning and reform for both players',()=>{
+  const game=createGame(defaultSave(),2,0,false,true),[cat]=game.players,ledge=game.layout.platforms.find(surface=>surface.crumble);
+  at(cat,ledge.x+30,ledge.y);step(game,[],delta);assert.equal(crumbleState(game,ledge),'shaking');
+  run(game,.6);assert.equal(crumbleState(game,ledge),'gone');assert.ok(cat.y>ledge.y);
+  run(game,2.4);assert.equal(crumbleState(game,ledge),'solid');
+});
+test('all nine new routes can be crossed from the middle flag with ordinary input',()=>{
+  for(let index=0;index<LEVELS.length;index++){
+    const game=createGame(defaultSave(),1,index,false,true),[cat]=game.players;
+    function move(target,jumpAt=Infinity){
+      let firstJump=-Infinity;
+      for(let frame=0;frame<1000;frame++){
+        const distance=target-cat.x;
+        if(Math.abs(distance)<5&&cat.grounded)return;
+        const fromBank=cat.x>=jumpAt&&cat.grounded&&frame-firstJump>100;
+        if(fromBank)firstJump=frame;
+        step(game,[{right:distance>5,left:distance< -5,jump:fromBank||frame===firstJump+25}],delta);
+      }
+      assert.fail(`Route ${index+1} cannot reach ${target}`);
+    }
+    move(2110,1665);step(game,[{use:true}],delta);
+    move(2495,2120);move(2770,2500);step(game,[{use:true}],delta);
+    move(2910);assert.equal(game.checkpoint,ARENA_FLAG);assert.equal(game.relays.size,2);
+  }
+});
+test('spring resets the jump budget and airborne dash requires a landing to recharge',()=>{
+  const game=createGame(defaultSave(),1,2,false,true),[cat]=game.players;
+  at(cat,game.layout.springs[0]);step(game,[],delta);assert.ok(cat.vy<-700);
+  run(game,.12);
+  step(game,[{dash:true}],delta);assert.equal(cat.airDash,true);assert.equal(cat.vy,0);
+  run(game,.39);assert.ok(!cat.grounded);assert.equal(cat.dash,0);
+  step(game,[{dash:true}],delta);assert.equal(cat.dash,0);
+  at(cat,1580);step(game,[],delta);assert.equal(cat.airDash,false);
 });
 
 test('all checkpoint spawn positions are outside hazards',()=>{

@@ -1,5 +1,8 @@
 export const FLOOR = 470;
-export const END = 2130;
+export const ARENA_OFFSET = 1440;
+export const MID_FLAG = 1410;
+export const ARENA_FLAG = 1460+ARENA_OFFSET;
+export const END = 2130+ARENA_OFFSET;
 export const SKINS = [
   ['Кот-ниндзя','#e98937','#ff5366','ninja','Сразу'],['Космокот','#d9ebf2','#58d8ff','space','Сразу'],
   ['Кот-волшебник','#d99cff','#994fe1','wizard','Тайник в парке'],['Робокот 3000','#a3bdd2','#54f3ff','robot','Тайник в метро'],

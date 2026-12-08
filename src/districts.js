@@ -1,4 +1,4 @@
-import {END,FLOOR} from './data.js';
+import {ARENA_OFFSET,END,FLOOR} from './data.js';
 
 const plank=(x,y,w,options={})=>({x,y,w,...options});
 const ground=ranges=>ranges.map(([start,end])=>plank(start,FLOOR,end-start));
@@ -15,11 +15,28 @@ const configs=[
  {mechanic:'switches',hint:'Фабрика · найдите два рубильника. Вдвоём их можно включать параллельно.',door:589,key:[472,320],floor:[[0,2205]],ledges:[plank(246,400,132),plank(404,347,124),plank(688,400,135),plank(893,383,148,{lift:36}),plank(1115,325,125)],gate:1320,switches:[node(500,347,'I'),node(1169,325,'II')],zones:[{x:561,w:266,force:94,kind:'belt'},{x:928,w:227,force:-95,kind:'belt'}]},
  {mechanic:'rift',hint:'Логово · руны над провалами надёжны, пока держится корона. В бою читайте предупреждения.',door:1215,key:[985,310],floor:[[0,474],[674,869],[1095,2205]],ledges:[plank(384,403,116),plank(522,348,122,{motion:28}),plank(730,390,132),plank(868,375,106),plank(947,337,112,{lift:22}),plank(1540,375,123,{fragile:true}),plank(1770,340,126,{fragile:true}),plank(1930,389,103,{fragile:true})]}
 ];
+const circuitRoutes=[
+ {name:'Тропа над оврагом', ledges:[plank(1745,402,122,{crumble:true}),plank(2202,385,132,{motion:40}),plank(2550,399,112,{crumble:true})]},
+ {name:'Перегон', ledges:[plank(1755,411,130,{motion:46}),plank(2207,395,124,{lift:48}),plank(2554,405,124)],hazards:[hazard(1920,106,'train',4.4),hazard(2378,102,'train',4.8,2)]},
+ {name:'Крыши над площадью', ledges:[plank(1754,407,125),plank(2190,387,149,{crumble:true}),plank(2567,371,125,{lift:36})],springs:[1695,2520]},
+ {name:'Водосброс', ledges:[plank(1740,410,151,{motion:38}),plank(2205,397,143),plank(2550,381,159,{motion:43})],zones:[{x:1920,w:155,kind:'water',force:-105},{x:2580,w:82,kind:'steam',lift:-540}]},
+ {name:'Подвесные леса', ledges:[plank(1750,399,121,{lift:49}),plank(2206,370,130,{motion:48}),plank(2552,402,137,{lift:40})],zones:[{x:1690,w:1130,kind:'wind',force:87}]},
+ {name:'Вентиляционные шахты', ledges:[plank(1750,367,124),plank(2185,363,150,{crumble:true}),plank(2550,338,141,{crumble:true})],springs:[1695,2154,2520]},
+ {name:'Хранилище', ledges:[plank(1751,412,135),plank(2190,399,142),plank(2551,402,139)],hazards:[hazard(1905,124,'scanner',4.5),hazard(2375,122,'scanner',4.1,1.5)]},
+ {name:'Литейная линия', ledges:[plank(1745,410,137,{motion:35}),plank(2202,403,127,{crumble:true}),plank(2550,400,135,{lift:48})],zones:[{x:1900,w:270,kind:'belt',force:115},{x:2370,w:167,kind:'belt',force:-110}]},
+ {name:'Разлом короны', ledges:[plank(1750,397,136,{crumble:true}),plank(2195,390,144,{crumble:true}),plank(2557,381,136,{motion:42})],springs:[2154,2520]}
+];
+export const CIRCUIT_GATE=2810;
 export function districtLayout(index){
  const layout=configs[index];
+ const circuit=circuitRoutes[index];
+ const arenaLedges=layout.ledges.filter(surface=>surface.x>=1500).map(surface=>({...surface,x:surface.x+ARENA_OFFSET}));
+ const floor=layout.floor.map(([start,end])=>[start,Math.min(end,1730)]);
+ floor.push([1900,2180],[2360,2545],[2730,2205+ARENA_OFFSET]);
  const extras=index===0?[[250,375],[303,375],[442,330],[508,330],[598,370],[837,365],[890,365],[1078,445],[1280,443]]:layout.ledges.slice(0,5).map(surface=>[surface.x+surface.w*.48,surface.y-24]);
- return {...layout,platforms:[...layout.ledges,...ground(layout.floor)],key:{x:layout.key[0],y:layout.key[1]},plates:layout.plates||[],switches:layout.switches||[],hazards:layout.hazards||[],zones:layout.zones||[],
-  snacks:[[126,443],[166,443],...extras,[1450,443],[1525,443],[END-115,443]].map(([x,y],i)=>({x,y,beacon:[2,1+extras.length,2+extras.length].includes(i)}))};
+ const snacks=[[126,443],[166,443],...extras,[1450,443],[1525,443],[END-115,443]].map(([x,y],i)=>({x,y,beacon:[2,1+extras.length,2+extras.length].includes(i)}));
+ snacks.push(...circuit.ledges.map(surface=>({x:surface.x+surface.w/2,y:surface.y-25})),{x:2055,y:441},{x:2495,y:441});
+ return {...layout,circuit:circuit.name,springs:circuit.springs||[],relays:[node(2110,FLOOR,'I'),node(2770,FLOOR,'II')],platforms:[...layout.ledges.filter(surface=>surface.x<1500),...circuit.ledges,...arenaLedges,...ground(floor)],key:{x:layout.key[0],y:layout.key[1]},plates:layout.plates||[],switches:layout.switches||[],hazards:[...(layout.hazards||[]),...(circuit.hazards||[])],zones:[...(layout.zones||[]),...(circuit.zones||[])],snacks};
 }
 const rooms=[
  {kind:'climb',name:'Корни фонарного дерева',hint:'Доберитесь до сундука по корням и нажмите «Действие».',ledges:[plank(232,406,144),plank(404,342,142)],chest:[478,342],tint:'#ad744d'},
