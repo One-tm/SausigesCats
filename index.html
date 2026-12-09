@@ -63,7 +63,7 @@
 <main class="layout"><section class="launch"><div class="eyebrow">● &nbsp; СОВМЕСТНОЕ ПРИКЛЮЧЕНИЕ <i>/</i> 1–2 ИГРОКА</div><h1>Колбасные<br><em>котики</em><sup>✧</sup></h1><div class="subtitle">Тайна Центрального парка</div><p class="intro">Город уснул. Кто-то спрятал все колбаски.<br>Пора распутать это дело!</p>
 <div class="actions"><button class="primary" data-action="new">Новая игра <span>↗</span></button><button data-action="coop">Играть вдвоём <small>2P</small></button><button class="wide" data-action="continue">Продолжить <span>→</span></button><button class="wide" data-action="city">Город после приключения <small id="city-label">ЗАМОК</small></button></div>
 <button id="night-launch" class="action-button night-launch">3D-приключение <small>9 ГЛАВ</small></button><p id="night-status" role="status"></p>
-<nav class="quick" aria-label="Меню игры"><button data-panel="skins">Скины</button><button data-panel="secrets">Секретки</button><button data-panel="journal">Досье</button><button data-panel="settings">Настройки</button><button data-panel="controls">Управление</button></nav></section>
+<nav class="quick" aria-label="Меню игры"><button data-panel="vertical">Вертикальные уровни</button><button data-panel="skins">Скины</button><button data-panel="secrets">Секретки</button><button data-panel="journal">Досье</button><button data-panel="settings">Настройки</button><button data-panel="controls">Управление</button></nav></section>
 <figure class="poster"><div class="poster-top"><span>ЭКСПЕДИЦИЯ / 01</span><span>✷</span></div><figcaption><div><small>ТОЧКА СБОРА</small><strong>Центральный парк</strong></div><span>40°47′ N<br>73°58′ W</span></figcaption></figure></main>
 <footer class="footer"><span><b>✦</b> ДВА ХВОСТА. ОДИН ГОРОД.</span><span class="footer-meta"><span>ЛОКАЛЬНАЯ ИГРА <i>/</i> NYC</span><span id="game-version"></span></span></footer></div>
 <section id="play" hidden aria-label="Игровая площадка"><header id="hud"><button id="pause" class="icon" aria-label="Пауза">Ⅱ</button><div class="hud-chapter"><small id="chapter"></small><strong id="place"></strong></div><div id="stats"></div><button id="journal" class="icon" aria-label="Досье расследования">▤</button><button id="map" class="icon" hidden aria-label="Карта города">⌗</button></header><div id="stage"><canvas id="world" aria-label="Игровой мир"></canvas><div id="objective" aria-live="polite"></div><div id="toast" hidden role="status"></div><div id="touch"></div></div><footer id="tips"></footer></section>
@@ -104,12 +104,97 @@ const KEY_DEFAULTS = [
   {left:'KeyA',right:'KeyD',jump:'KeyW',use:'KeyS',attack:'KeyF',special:'KeyG',dash:'KeyH'},
   {left:'ArrowLeft',right:'ArrowRight',jump:'ArrowUp',use:'ArrowDown',attack:'KeyK',special:'KeyL',dash:'KeyJ'}
 ];
-function defaultSave(){return {version:1,unlocked:[0,1],skins:[0,1],secrets:[],bosses:[],levels:[],evidence:[],huntNotes:[],huntSolved:[],huntOpened:[],deduced:false,ending:null,win:false,run:null,music:.42,sfx:.64,muted:false,keys:KEY_DEFAULTS.map(keys=>({...keys}))};}
+function defaultSave(){return {version:1,unlocked:[0,1],skins:[0,1],secrets:[],verticalClues:[],verticalRelics:[],bosses:[],levels:[],evidence:[],huntNotes:[],huntSolved:[],huntOpened:[],deduced:false,ending:null,win:false,run:null,music:.42,sfx:.64,muted:false,keys:KEY_DEFAULTS.map(keys=>({...keys}))};}
 function loadSave(storage){try{const raw=JSON.parse(storage.getItem('sausage-cats-v1'));return raw?.version===1?{...defaultSave(),...raw}:defaultSave();}catch{return defaultSave();}}
 function persist(storage,save){try{storage.setItem('sausage-cats-v1',JSON.stringify(save));return true;}catch{return false;}}
 function collect(list,value){if(!list.includes(value))list.push(value);}
 
 
+
+const ledge=(x,y,w,options={})=>({x,y,w,...options});
+const point=(x,y,mark)=>({x,y,mark});
+const pulse=(x,y,w,period,offset=0)=>({x,y,w,period,offset});
+const current=(x,y,w,force)=>({x,y,w,force,kind:'water'});
+const gust=(x,y,w,force)=>({x,y,w,force,kind:'wind'});
+const vent=(x,y,w,lift)=>({x,y,w,lift,kind:'air'});
+const cache=(id,name,clue,door,action,text,relic)=>({id,name,clue,door,action,text,relic});
+
+const descentSections=[
+  {id:'intake',title:'Приёмная шахта',start:[115,200],steps:[[55,200,215],[297,305,170],[485,412,164],[690,527,190],[405,650,510]],flag:[835,527],
+    exits:[[524,650,'Сухой ход','dry'],[816,650,'Водосброс','spill']],hazards:[pulse(710,527,85,3.8)],
+    hint:'У нижней развилки выберите сухой ход или водосброс.'},
+  {id:'dry',title:'Сухой ход',start:[115,200],steps:[[55,200,215],[292,309,155,{crumble:true}],[475,420,155],[675,538,180],[510,655,180],[230,784,685]],flag:[765,538],
+    exits:[[343,784,'Старые шлюзы','sluice'],[797,784,'Напорный тоннель','pressure']],hazards:[pulse(490,420,88,3.7),pulse(510,655,80,4.2,1.1)],
+    secret:cache('dry-log','Архив смотрителя',point(311,784),point(540,420),'attack','В журнале сухого хода один шов помечен двойной насечкой. Простучи кирпичи рядом с паром.','Журнал ручных смен'),
+    hint:'Плиты осыпаются под лапами. Пережидайте выбросы пара на целых уступах.'},
+  {id:'spill',title:'Водосброс',start:[115,200],steps:[[55,200,215],[286,327,180,{motion:40}],[494,447,169],[679,552,211],[480,681,164,{motion:32}],[215,803,697]],flag:[800,552],
+    exits:[[356,803,'Старые шлюзы','sluice'],[793,803,'Напорный тоннель','pressure']],zones:[current(500,447,154,120),current(683,552,90,120),current(455,803,230,-130)],
+    secret:{...cache('spill-gauge','Камера прилива',point(831,552),point(600,803),'use','Водомер заедает. У третьего шва глубже остальных оставили маленькое кольцо.','Латунный водомер'),mode:'collect'},
+    hint:'Светлые полосы показывают течение. Двигайтесь против потока или перескакивайте его.'},
+  {id:'sluice',title:'Старые шлюзы',start:[115,200],steps:[[55,200,215],[280,322,181],[472,460,173,{crumble:true}],[674,577,190],[467,714,172],[208,835,694]],flag:[778,577],
+    exits:[[390,835,'Нижняя насосная','sump']],hazards:[pulse(291,322,102,4.1,.4),pulse(678,577,69,3.4,1)],
+    hint:'Пройдите чередующиеся шлюзы и спуститесь к нижней насосной.'},
+  {id:'pressure',title:'Напорный тоннель',start:[115,200],steps:[[55,200,215],[281,314,178],[479,433,161,{motion:35}],[665,559,205],[446,697,194],[205,826,704]],flag:[790,559],
+    exits:[[386,826,'Нижняя насосная','sump']],zones:[current(665,559,112,-110)],hazards:[pulse(475,433,110,3.2,1.3),pulse(461,697,91,3.9)],
+    secret:cache('pressure-key','Запертая цистерна',point(528,697),point(850,559),'use','На старой табличке сказано: «Ручка у самой стены, далеко от струи». Подними её, пока манометр погас.','Ключ от первого коллектора'),
+    hint:'Пар перекрывает настилы короткими выбросами. До выхода можно добраться по правым опорам.'},
+  {id:'sump',title:'Нижняя насосная',start:[115,200],steps:[[55,200,215],[286,322,180,{motion:30}],[460,439,180],[665,566,216],[427,695,196,{crumble:true}],[201,825,709]],flag:[805,566],
+    exits:[[370,825,'Вернуться в район',null]],zones:[current(673,566,90,-120)],hazards:[pulse(463,439,99,3.6),pulse(504,825,145,3.9,.8)],
+    hint:'Спуститесь вдоль насосов и выйдите через нижнюю арку.'}
+];
+
+const ascentSections=[
+  {id:'lobby',title:'Пожарная лестница',start:[115,470],steps:[[55,470,215],[243,349,155],[383,227,155,{lift:20}],[522,106,155],[380,-17,153],[315,-146,600]],flag:[600,106],
+    exits:[[395,-146,'Наружные леса','scaffold'],[816,-146,'Лифтовая шахта','elevator']],
+    hint:'На верхней площадке выберите наружные леса или лифтовую шахту.'},
+  {id:'scaffold',title:'Наружные леса',start:[115,470],steps:[[55,470,215],[236,351,150],[367,226,155,{crumble:true}],[514,107,153],[655,-17,160,{motion:23}],[511,-144,168],[298,-277,617]],flag:[595,107],
+    exits:[[387,-277,'Мачты','antenna'],[815,-277,'Вентиляция','ventilation']],zones:[gust(379,210,174,79),gust(626,-30,180,-82)],
+    secret:cache('scaffold-lens','Мастерская стекольщика',point(728,-277),point(648,107),'attack','В стекольной ведомости одно окно числится пустым. Поищи раму с неполным крестом и постучи по ней.','Призма стекольщика'),
+    hint:'Снаружи дует ветер. Планируйте прыжки, пока временные настилы ещё держатся.'},
+  {id:'elevator',title:'Лифтовая шахта',start:[115,470],steps:[[55,470,215],[237,350,152,{lift:30}],[374,229,149],[514,102,164,{lift:20}],[666,-26,153],[507,-151,166],[297,-280,619]],flag:[632,102],
+    exits:[[388,-280,'Мачты','antenna'],[811,-280,'Вентиляция','ventilation']],zones:[vent(529,102,40,-585)],hazards:[pulse(678,-26,57,4.9)],
+    secret:{...cache('elevator-ticket','Кабина без номера',point(732,-280),point(480,229),'attack','В старом расписании лифта указано: третий этаж, боковина без кнопки. Попробуй выбить заевшую защёлку.','Первый лифтовый билет'),mode:'collect'},
+    hint:'Подъёмники меняют высоту. Используйте поток воздуха у шахты или дождитесь кабины.'},
+  {id:'antenna',title:'Мачты',start:[115,470],steps:[[55,470,215],[239,347,150],[376,226,153],[514,100,153],[649,-20,161],[511,-152,146,{crumble:true}],[306,-281,607]],flag:[620,100],
+    exits:[[387,-281,'Сигнальная площадка','skyline']],zones:[gust(535,100,203,103)],hazards:[pulse(388,226,86,4.7),pulse(660,-20,91,3.4,1.4)],
+    hint:'Дождитесь, пока искры погаснут. На мачтах сильные боковые порывы.'},
+  {id:'ventilation',title:'Вентиляция',start:[115,470],steps:[[55,470,215],[240,349,149],[375,225,164],[517,99,153],[649,-25,159],[502,-151,157,{lift:19}],[301,-281,616]],flag:[620,99],
+    exits:[[390,-281,'Сигнальная площадка','skyline']],zones:[vent(340,349,34,-565),vent(657,-25,45,-620)],
+    secret:cache('vent-blueprint','Служебная антенная',point(641,99),point(615,-151),'use','Одна решётка дрожит, хотя вентилятор остановлен. У её крепления спрятана защёлка.','Чертёж городской антенны'),
+    hint:'Пройдите шахту по уступам или поднимайтесь на струях вентиляции.'},
+  {id:'skyline',title:'Сигнальная площадка',start:[115,470],steps:[[55,470,215],[237,346,146],[371,225,155,{motion:24}],[513,102,154],[652,-23,161],[510,-148,150,{crumble:true}],[302,-278,620]],flag:[622,102],
+    exits:[[391,-278,'Вернуться в район',null]],zones:[gust(625,-23,112,-91)],hazards:[pulse(686,-23,100,3.7,.7)],
+    hint:'Поднимитесь к сигнальному фонарю и выйдите через верхнюю арку.'}
+];
+
+const VERTICAL_LEVELS={
+  3:{name:'Глубокий коллектор',down:true,tint:'#56caad',sections:descentSections},
+  5:{name:'Подъём на небоскрёб',down:false,tint:'#84cfff',sections:ascentSections}
+};
+function verticalLayout(index,id){
+  const level=VERTICAL_LEVELS[index];
+  if(!level)return null;
+  const stage=id===undefined?level.sections[0]:level.sections.find(section=>section.id===id);
+  if(!stage)return null;
+  return {...stage,kind:'vertical',name:level.name,down:level.down,tint:level.tint,width:980,bottom:Math.max(...stage.steps.map(step=>step[1]))+162,
+    start:point(...stage.start,'↩'),flag:point(...stage.flag,'⚑'),nodes:[],zones:stage.zones||[],hazards:stage.hazards||[],
+    platforms:stage.steps.map(step=>ledge(...step)),exits:stage.exits.map(([x,y,label,next])=>({x,y,label,next}))};
+}
+function verticalVault(secret,tint){
+  if(secret.mode==='collect')return {kind:'vault',name:secret.name,tint,secret,
+    hint:'Доберитесь до трёх осколков на движущихся опорах, затем откройте сундук.',
+    platforms:[ledge(32,470,686),ledge(210,390,140,{lift:31}),ledge(419,311,131,{motion:38})],zones:[],chest:point(652,470),
+    task:'touch',nodes:[point(276,345,'✧'),point(486,284,'✧'),point(562,455,'✧')]};
+  const sequence=secret.action==='attack';
+  return {kind:'vault',name:secret.name,tint,secret,
+    hint:sequence?'На жетоне процарапано: волна, круг, звезда. Наберите код.':'Найдите крепления по обеим сторонам комнаты и сбейте их лапкой.',
+    platforms:[ledge(32,470,686),ledge(210,366,140),ledge(453,339,143)],zones:[],chest:point(652,470),
+    task:sequence?'use':'attack',nodes:[point(271,366,sequence?'○':'⚙'),point(420,470,sequence?'≋':'⚙'),point(523,339,sequence?'✦':'⚙')],order:sequence?[1,0,2]:undefined};
+}
+function verticalPulse(hazard,time){
+  const ratio=((time+hazard.offset)%hazard.period)/hazard.period;
+  return ratio<.55?'safe':ratio<.75?'warning':'active';
+}
 
 
 const plank=(x,y,w,options={})=>({x,y,w,...options});
@@ -142,21 +227,19 @@ const CIRCUIT_GATE=2810;
 const BRANCH_DOOR=1600;
 const sideRoutes={
   0:{name:'Под корнями парка',down:true,tint:'#ae7652'},
-  3:{name:'Глубокий коллектор',down:true,tint:'#56caad'},
   4:{name:'Башня над пролётом',down:false,tint:'#e6ab72'},
-  5:{name:'Подъём на небоскрёб',down:false,tint:'#84cfff'}
 };
 function sideRoute(index){
+  const vertical=verticalLayout(index);
+  if(vertical)return vertical;
   const route=sideRoutes[index];
   if(!route)return null;
   if(route.down){
-    const sewer=index===3;
     return {...route,kind:'route',hint:'Спускайтесь по шахте. У нижнего шлюза нажмите «Действие».',start:node(115,210,'↩'),finish:node(630,1060,'↗'),bottom:1210,
-      platforms:[plank(58,210,207),plank(312,335,174,{motion:36}),plank(485,465,153),plank(260,598,170),plank(77,732,151),plank(340,861,158,sewer?{motion:31}:{crumble:true}),plank(500,1060,195)],zones:[],nodes:[node(340,598,'I'),node(420,861,'II')]};
+      platforms:[plank(58,210,207),plank(312,335,174,{motion:36}),plank(485,465,153),plank(260,598,170),plank(77,732,151),plank(340,861,158,{crumble:true}),plank(500,1060,195)],zones:[],nodes:[node(340,598,'I'),node(420,861,'II')]};
   }
-  const rooftop=index===5;
   return {...route,kind:'route',hint:'Поднимайтесь по уступам и дождитесь подъёмников. На крыше нажмите «Действие».',start:node(115,FLOOR,'↩'),finish:node(609,-347,'↗'),bottom:650,
-    platforms:[plank(54,FLOOR,215),plank(248,344,142),plank(385,221,154,{lift:28}),plank(212,101,145),plank(379,-24,137,rooftop?{crumble:true}:{motion:28}),plank(538,-127,123),plank(380,-237,125,{lift:20}),plank(542,-347,143)],zones:[],nodes:[node(458,221,'I'),node(588,-127,'II')]};
+    platforms:[plank(54,FLOOR,215),plank(248,344,142),plank(385,221,154,{lift:28}),plank(212,101,145),plank(379,-24,137,{motion:28}),plank(538,-127,123),plank(380,-237,125,{lift:20}),plank(542,-347,143)],zones:[],nodes:[node(458,221,'I'),node(588,-127,'II')]};
 }
 function districtLayout(index){
  const layout=configs[index];
@@ -457,6 +540,62 @@ function huntAction(game,player,action){
   collect(save.huntOpened,index);emit(game,'passage','В окружении открылся проход. «Действие» — войти.');burst(game,layout.door,FLOOR-38,'#f9d18c');return true;
 }
 function nearNode(player,node,range=37){return near(player.x,node.x,range)&&near(player.y,node.y,38);}
+function roomSpawn(game,place){
+  game.players=avatars(game.count,place.x).map(player=>({...player,y:place.y,mo:.25}));
+}
+function moveVerticalTeam(game,place){
+  for(const player of game.players){
+    reset(player,place.x+player.id*40,place.y);player.mo=.25;
+  }
+}
+function enterVertical(game,record){
+  const layout=verticalLayout(game.index,record?.section);
+  if(!layout)return false;
+  if(record)game.players.forEach(player=>reset(player,BRANCH_DOOR+player.id*32));
+  game.room={layout,players:game.players,flag:!!record?.flag,progress:[],opened:false};
+  roomSpawn(game,game.room.flag?layout.flag:layout.start);
+  return true;
+}
+function leaveVertical(game,room,cleared){
+  game.players=room.players;game.room=null;
+  if(cleared){
+    game.players.forEach(player=>reset(player,2390+player.id*35));
+    if(!game.branchCleared){game.branchCleared=true;game.relays.add(0);game.snacks+=5;}
+  }
+  emit(game,'vertical-exit',cleared?'Первое реле района включено.':'Вы вернулись к входу.');
+}
+function touchVertical(game,player,action){
+  const room=game.room,{layout}=room;
+  if(action==='touch'&&!room.flag&&player.hp&&player.grounded&&nearNode(player,layout.flag,48)){
+    room.flag=true;emit(game,'vertical-save','Контрольная точка секции.');return true;
+  }
+  const secret=layout.secret;
+  if(secret&&nearNode(player,secret.door,38)&&game.save.verticalClues.includes(secret.id)){
+    if(action==='use'&&(room.opened||game.save.verticalRelics.includes(secret.id))){
+      const vault=verticalVault(secret,layout.tint),got=game.save.verticalRelics.includes(secret.id);
+      game.room={layout:vault,parent:room,players:game.players,progress:[],ready:got,got};
+      roomSpawn(game,{x:110,y:FLOOR});emit(game,'secret',vault.name);return true;
+    }
+    if(action===secret.action){
+      room.opened=true;emit(game,'notice','За панелью открылся проход. Нажмите «Действие».');return true;
+    }
+  }
+  if(action!=='use')return false;
+  if(secret&&!game.save.verticalClues.includes(secret.id)&&nearNode(player,secret.clue,31)){
+    collect(game.save.verticalClues,secret.id);emit(game,'vertical-clue',secret.text);return true;
+  }
+  const exit=layout.exits.find(portal=>nearNode(player,portal,48));
+  if(exit){
+    if(!room.flag){emit(game,'notice','Сначала пройдите через флажок в этой секции.');reset(player,layout.start.x,layout.start.y);return true;}
+    if(exit.next){
+      room.layout=verticalLayout(game.index,exit.next);room.flag=false;room.opened=false;
+      moveVerticalTeam(game,room.layout.start);emit(game,'vertical-save',room.layout.title);
+    }else leaveVertical(game,room,true);
+    return true;
+  }
+  if(nearNode(player,layout.start,43)){leaveVertical(game,room,false);return true;}
+  return false;
+}
 function advanceNodes(game,layout,progress,index){
   if(layout.order){
     if(layout.order[progress.length]!==index){progress.length=0;if(layout.order[0]===index)progress.push(index);emit(game,'notice','Порядок сбился. Сверьтесь с подсказкой и попробуйте снова.');return false;}
@@ -466,6 +605,21 @@ function advanceNodes(game,layout,progress,index){
 }
 function touchRoom(game,player,action){
   const room=game.room,{layout}=room;
+  if(layout.kind==='vertical')return touchVertical(game,player,action);
+  if(layout.kind==='vault'){
+    if(action==='use'&&player.x<169){game.players=room.players;game.room=room.parent;return true;}
+    if(action==='use'&&nearNode(player,layout.chest,43)){
+      if(!room.ready){emit(game,'notice',layout.hint);return true;}
+      if(!room.got){room.got=true;collect(game.save.verticalRelics,layout.secret.id);game.snacks+=20;emit(game,'vertical-relic',`Находка: ${layout.secret.relic}`);}
+      return true;
+    }
+    if(room.ready||action!==layout.task)return false;
+    const node=layout.nodes.findIndex(point=>nearNode(player,point,40));
+    if(node<0)return false;
+    room.ready=advanceNodes(game,layout,room.progress,node);
+    if(room.ready)emit(game,'gate','Сундук открыт. Нажмите «Действие» у сундука.');
+    return true;
+  }
   if(layout.kind==='route'){
     if(action!=='use')return false;
     const relay=layout.nodes.findIndex(node=>nearNode(player,node,48));
@@ -511,17 +665,19 @@ function terrainForce(game,player){
   let force=0;
   for(const zone of game.room?.layout.zones||game.layout.zones){
     if(player.x<zone.x||player.x>zone.x+zone.w)continue;
-    if(zone.lift&&player.y>260&&player.y<520&&player.lift===0){player.vy=Math.min(player.vy,zone.lift);player.jumps=0;player.lift=.8;player.grounded=false;player.ride=null;}
+    if(zone.y!==undefined&&(player.y<zone.y-87||player.y>zone.y+22))continue;
+    if(zone.lift&&(zone.y!==undefined||player.y>260&&player.y<520)&&player.lift===0){player.vy=Math.min(player.vy,zone.lift);player.jumps=0;player.lift=.8;player.grounded=false;player.ride=null;}
     if(zone.kind==='wind'&&!player.grounded)force+=Math.sin(game.time*1.35)*zone.force;
-    if((zone.kind==='water'&&player.y>410)||(zone.kind==='belt'&&player.y>FLOOR-8))force+=zone.force;
+    if((zone.kind==='water'&&player.y>(zone.y??FLOOR)-60)||(zone.kind==='belt'&&player.y>FLOOR-8))force+=zone.force;
   }
   return force;
 }
 function updatePlayer(game,player,input,delta){
   const room=game.room,boss=game.boss;
-  const route=room?.layout.kind==='route'?room.layout:null;
+  const route=room?.layout.kind==='route'||room?.layout.kind==='vertical'?room.layout:null;
+  const spawn=room?.flag?route.flag:route?.start;
   for(const timer of ['inv','hit','special','dash','mo','shot','lift','land'])player[timer]=Math.max(0,player[timer]-delta);
-  if(!player.hp){player.down-=delta;if(player.down<=0)reset(player,route?.start.x??(room?110:game.checkpoint),route?.start.y);return;}
+  if(!player.hp){player.down-=delta;if(player.down<=0)reset(player,spawn?.x??(room?110:game.checkpoint),spawn?.y);return;}
   const direction=Number(!!input.right)-Number(!!input.left);
   if(direction)player.face=direction;
   player.vx=(player.dash>.08?player.face*690:direction*262);
@@ -540,15 +696,18 @@ function updatePlayer(game,player,input,delta){
   if(input.use&&player.mo===0){
     player.mo=.23;emit(game,'meow');
     const friend=game.players.find(other=>other!==player&&near(other.x,player.x,64)&&near(other.y,player.y,78));
-    if(friend&&!friend.hp){reset(friend,player.x+player.face*29);emit(game,'secret','Напарник снова на лапах!');}
-    else if(room&&!route&&player.x<169){game.players=room.players;game.room=null;return;}
+    if(friend&&!friend.hp){reset(friend,player.x+player.face*29,player.y);emit(game,'secret','Напарник снова на лапах!');}
+    else if(room&&!route&&room.layout.kind!=='vault'&&player.x<169){game.players=room.players;game.room=null;return;}
     else if(room&&touchRoom(game,player,'use')){return;}
     else if(!room&&arenaUse(game,player,ping)){return;}
     else if(!room&&game.branch&&!game.free&&near(player.x,BRANCH_DOOR,40)&&near(player.y,FLOOR,38)){
       const {branch}=game;
-      game.room={players:game.players,layout:branch,ready:false,progress:[]};
-      game.players=avatars(game.count,branch.start.x).map(cat=>({...cat,y:branch.start.y,mo:.25}));
-      emit(game,'secret',branch.name);return;
+      if(enterVertical(game))emit(game,'vertical-save',branch.name);
+      else {
+        game.room={players:game.players,layout:branch,ready:false,progress:[]};
+        roomSpawn(game,branch.start);emit(game,'secret',branch.name);
+      }
+      return;
     }
     else if(!room&&!game.free&&game.relays.size<game.layout.relays.length&&game.layout.relays.some((relay,index)=>{
       if(!nearNode(player,relay,48)||game.relays.has(index))return false;
@@ -569,7 +728,7 @@ function updatePlayer(game,player,input,delta){
   const force=terrainForce(game,player),oldX=player.x;
   if(player.ride){player.x+=platformX(player.ride,game.time)-platformX(player.ride,game.time-delta);player.y+=platformY(player.ride,game.time)-platformY(player.ride,game.time-delta);}
   const oldY=player.y;
-  player.x=Math.min(room?720:END+28,Math.max(26,player.x+(player.vx+force)*delta));
+  player.x=Math.min(room?(route?.width??750)-30:END+28,Math.max(26,player.x+(player.vx+force)*delta));
   if(!room&&!game.gate&&oldX<=game.layout.gate&&player.x>game.layout.gate-20)player.x=game.layout.gate-20;
   if(!room&&!game.free&&game.relays.size<game.layout.relays.length&&oldX<=CIRCUIT_GATE&&player.x>CIRCUIT_GATE-20)player.x=CIRCUIT_GATE-20;
   const wasGrounded=player.grounded;
@@ -596,7 +755,10 @@ function updatePlayer(game,player,input,delta){
     }
   }
   if(!room&&player.grounded&&player.y===FLOOR&&game.layout.springs.some(x=>near(player.x,x,19))){player.vy=-735;player.grounded=false;player.ride=null;emit(game,'jump');burst(game,player.x,FLOOR,'#9bfbcb');}
-  if(player.y>(route?.bottom??650)){damage(game,player);Object.assign(player,{x:route?.start.x??(room?110:game.checkpoint),y:route?.start.y??FLOOR,vx:0,vy:0,jumps:0,dash:0,airDash:false,grounded:true,ride:null});}
+  if(player.y>(route?.bottom??650)){damage(game,player);Object.assign(player,{x:spawn?.x??(room?110:game.checkpoint),y:spawn?.y??FLOOR,vx:0,vy:0,jumps:0,dash:0,airDash:false,grounded:true,ride:null});}
+  if(route?.hazards)for(const hazard of route.hazards){
+    if(player.x>hazard.x&&player.x<hazard.x+hazard.w&&player.y>hazard.y-47&&player.y<hazard.y+8&&verticalPulse(hazard,game.time)==='active')damage(game,player);
+  }
   if(room){touchRoom(game,player,'touch');return;}
   for(const hazard of game.layout.hazards){if(player.x>=hazard.x&&player.x<=hazard.x+hazard.w&&player.y>FLOOR-(hazard.kind==='train'?56:43)&&hazardPhase(hazard,game.time)==='active')damage(game,player);}
   for(const snack of game.layout.snacks){if(!snack.got&&near(player.x,snack.x,25)&&near(player.y-26,snack.y,29)){snack.got=true;game.snacks++;if(snack.beacon){
@@ -622,8 +784,8 @@ function step(game,inputs,delta){
   game.time+=delta;
   for(const [surface,started] of game.crumbles)if(game.time-started>=2.8)game.crumbles.delete(surface);
   game.soloPlate=Math.max(0,game.soloPlate-delta);
-  const original=game.players;
-  for(const player of original){updatePlayer(game,player,inputs[player.id]||{},delta);if(game.players!==original)break;}
+  const original=game.players,originalLayout=game.room?.layout;
+  for(const player of original){updatePlayer(game,player,inputs[player.id]||{},delta);if(game.players!==original||game.room?.layout!==originalLayout)break;}
   if(game.room?.layout.kind==='plates'&&!game.room.ready&&game.count===2&&game.room.layout.nodes.every(node=>occupied(game,node.x))){game.room.ready=true;emit(game,'gate','Противовесы сработали. Заберите награду!');}
   if(!game.room){
     if(!game.gate&&game.layout.mechanic==='plates'&&(game.count===1?game.soloPlate>0:game.layout.plates.every(plate=>occupied(game,plate)))){game.gate=true;emit(game,'gate','Ворота открыты!');}
@@ -890,7 +1052,7 @@ function projectileDraw(ctx,shot){
 function scenery(ctx,game,width,offset,top,height){
   const {level,room,time,index}=game;
   box(ctx,0,top,width,height,gradient(ctx,0,top,0,top+height,level.sky,level.haze));
-  const underground=room?.layout.kind==='route'&&room.layout.down;
+  const underground=room?.layout.down;
   if(!underground)paintBackdrop(ctx,index,width,offset,room,top,height);
   const shade=ctx.createLinearGradient(0,top,0,top+height);
   shade.addColorStop(0,room?'#11132975':'#10132916');
@@ -1023,6 +1185,74 @@ function zoneArt(ctx,zone,time){
   }
   if(rising)label(ctx,'↑',zone.x+zone.w*.5,FLOOR-12,color,21);
 }
+function verticalScenery(ctx,layout,offset,span,top,height,time){
+  const dark=layout.down?'#0c242c':'#1c2a43',bright=layout.tint;
+  const left=offset-25,right=offset+span+25,bottom=top+height;
+  if(layout.down){
+    box(ctx,left,top,right-left,height,gradient(ctx,left,0,right,0,'#071318','#193e48'));
+    for(let row=Math.floor(top/90)*90;row<bottom;row+=90){
+      for(let x=Math.floor(left/104)*104-104;x<right;x+=104){
+        const stagger=(Math.round(row/90)%2)*50;
+        box(ctx,x+stagger+1,row+2,101,86,Math.abs((x+row)%7)<3?'#1d3641':'#142d37');
+        stroke(ctx,'#1d4550',1,x+stagger+4,row+4,x+stagger+100,row+4);
+      }
+      stroke(ctx,'#071c27',13,42,row+66,135,row+46,851,row+46,964,row+65);
+      if(Math.round(row/90)%3===0){
+        const lamp=180+Math.abs(row*13%560);lightWash(ctx,lamp,row+38,103,'#5bd3bd');box(ctx,lamp-8,row+31,16,10,'#b3ead3');
+      }
+    }
+  }else{
+    for(const x of [36,211,760,944]){
+      box(ctx,x,top,27,height,gradient(ctx,x,0,x+27,0,'#091625','#53637e'));
+    }
+    for(let y=Math.floor(top/112)*112;y<bottom;y+=112){
+      stroke(ctx,'#2d405b',7,48,y,225,y+111,774,y+111,951,y);
+      stroke(ctx,'#7f8eab89',1.5,49,y-3,225,y+109,774,y+109,951,y-3);
+      for(const x of [66,230,775]){
+        box(ctx,x,y+14,124,80,'#111d36bf');box(ctx,x+6,y+20,112,68,'#30445b89');
+        if((Math.floor(y/112)+x)%3===0)box(ctx,x+10,y+25,105,55,'#c3a46d6e');
+        stroke(ctx,'#172541ab',2,x+64,y+20,x+64,y+85);
+      }
+    }
+  }
+  for(const zone of layout.zones){
+    const color=zone.kind==='water'?'#8de6da':bright;
+    for(let index=0;index<7;index++){
+      const progress=(time*.7+index/7)%1;
+      const x=zone.kind==='air'?zone.x+(index+.5)*zone.w/7:zone.x+zone.w*(zone.force<0?1-progress:progress);
+      const y=zone.y-(zone.kind==='air'?progress*77:12+index%3*13);
+      stroke(ctx,color+'a2',1.5,x,y,x+(zone.kind==='air'?0:Math.sign(zone.force)*17),y-(zone.kind==='air'?12:0));
+    }
+  }
+}
+function drawVerticalObjects(ctx,game,layout){
+  const room=game.room;
+  for(const hazard of layout.hazards){
+    const phase=verticalPulse(hazard,game.time),color=phase==='safe'?'#80ad9f':phase==='warning'?'#ffd593':'#ff9970';
+    stroke(ctx,color,2,hazard.x,hazard.y-2,hazard.x+hazard.w,hazard.y-2);
+    if(phase!=='safe')for(let x=hazard.x+9;x<hazard.x+hazard.w;x+=16){
+      const height=(phase==='active'?45:19)*(1+Math.sin(game.time*11+x)*.2);
+      stroke(ctx,color+'a0',2,x,hazard.y-4,x+4,hazard.y-height);
+    }
+  }
+  marker(ctx,layout.flag,room.flag,'#a6dfa6');
+  for(const portal of layout.exits){
+    arch(ctx,portal.x,portal.y,room.flag?'#b9edbd':'#b99076','↗');
+    box(ctx,portal.x-82,portal.y-101,164,22,'#111c31e8');label(ctx,portal.label,portal.x,portal.y-86,'#fff0cf',12);
+  }
+  arch(ctx,layout.start.x,layout.start.y,'#90aec4','↩');
+  const secret=layout.secret;
+  if(!secret)return;
+  const {x,y}=secret.clue;
+  if(!game.save.verticalClues.includes(secret.id))polygon(ctx,'#c9b498',x-11,y-7,x+7,y-14,x+12,y-8,x+4,y-3);
+  if(room.opened||game.save.verticalRelics.includes(secret.id))arch(ctx,secret.door.x,secret.door.y,'#c1a6dd','◇');
+  else{
+    const {x,y}=secret.door;
+    box(ctx,x-21,y-52,42,51,layout.down?'#263942':'#29384e');
+    stroke(ctx,'#a49d92a8',1,x-21,y-51,x+21,y-51,x+21,y-2);
+    stroke(ctx,'#a49d9277',1.5,x-8,y-43,x-4,y-37);stroke(ctx,'#a49d9277',1.5,x-2,y-43,x+2,y-37);
+  }
+}
 function marker(ctx,point,done,color){
   const y=point.y-26;
   box(ctx,point.x-4,y+10,8,16,'#1e2940');
@@ -1099,9 +1329,10 @@ function hiddenScenery(ctx,game,offset,span){
     lightWash(ctx,entry,FLOOR-38,65,'#efaa6b');arch(ctx,entry,FLOOR,'#eec78d','↘');
   }else sceneProp(ctx,entry,FLOOR,game.hunt.entryProp);
 }
-function geometry(ctx,game,offset,span){
+function geometry(ctx,game,offset,span,top,height){
   const {level,room}=game,layout=room?.layout||game.layout,accent=room?.layout.tint||level.trim;
-  if(layout.kind==='route'){
+  if(layout.kind==='vertical')verticalScenery(ctx,layout,offset,span,top,height,game.time);
+  else if(layout.kind==='route'){
     for(let y=-380;y<1170;y+=119){
       if(layout.down){
         paintSurface(ctx,game.index,45,y,668,119,offset,offset+span);
@@ -1116,9 +1347,10 @@ function geometry(ctx,game,offset,span){
       label(ctx,layout.down?'↓':'↑',360,y+12,accent+'a0',18);
     }
   }else streetLights(ctx,game,offset,span);
-  for(const zone of layout.zones)zoneArt(ctx,zone,game.time);
-  for(const plank of layout.platforms)if(!plank.fragile||game.boss?.phase!==2)terrain(ctx,game,plank,offset,span);
+  if(layout.kind!=='vertical')for(const zone of layout.zones)zoneArt(ctx,zone,game.time);
+  for(const plank of layout.platforms)if((!plank.fragile||game.boss?.phase!==2)&&plank.y>top-140&&plank.y<top+height+80)terrain(ctx,game,plank,offset,span);
   if(room){
+    if(layout.kind==='vertical'){drawVerticalObjects(ctx,game,layout);return;}
     if(layout.kind==='route'){
       arch(ctx,layout.start.x,layout.start.y,'#9ccedd','↩');
       for(const [index,relay] of layout.nodes.entries())marker(ctx,relay,room.progress.includes(index),accent);
@@ -1186,11 +1418,12 @@ function render(ctx,game,width,height){
   for(const [idx,player] of game.players.entries()){
     const left=stacked?0:paneW*idx,top=stacked?paneH*idx:0;
     const scale=Math.min(paneH/555,paneW/(game.count===2?375:435)), span=paneW/scale, vertical=paneH/scale;
-    const route=game.room?.layout.kind==='route';
-    const offset=route&&span>750?(750-span)/2:Math.max(0,Math.min((game.room?750:END+105)-span,player.x-span*.46));
+    const route=game.room?.layout.kind==='route'||game.room?.layout.kind==='vertical';
+    const worldWidth=game.room?.layout.width??(game.room?750:END+105);
+    const offset=route&&span>worldWidth?(worldWidth-span)/2:Math.max(0,Math.min(worldWidth-span,player.x-span*.46));
     const dy=route?vertical*.63-player.y:(vertical-535)*.63;
     ctx.save();ctx.beginPath();ctx.rect(left,top,paneW,paneH);ctx.clip();box(ctx,left,top,paneW,paneH,game.level.sky);ctx.translate(left,top);ctx.scale(scale,scale);ctx.translate(0,dy);scenery(ctx,game,span,offset,-dy,vertical);ctx.translate(-offset,0);
-    geometry(ctx,game,offset,span);if(!game.room){patrolDraw(ctx,game,offset,span);bossDraw(ctx,game);}
+    geometry(ctx,game,offset,span,-dy,vertical);if(!game.room){patrolDraw(ctx,game,offset,span);bossDraw(ctx,game);}
     if(!game.room)for(const shot of game.shots)projectileDraw(ctx,shot);
     for(const other of game.players){ctx.save();ctx.globalAlpha=other.hp?other.inv>0?.69:1:.44;oval(ctx,other.x,other.y+3,32,8,'#050b2166');oval(ctx,other.x,other.y+1,21,4,'#050a18a8');if(other.dash>.09||game.save.skins[other.id]===8&&other.vx)for(let index=0;index<5;index++)oval(ctx,other.x-other.face*(28+index*8),other.y-14-index*3,7-index,4,['#ff7899','#ffd77b','#8af0b5','#7bdfff','#bd95ff'][index]);playerPose(ctx,game,other);if(other.hit>.16){ctx.strokeStyle='#ffe9a8';ctx.lineWidth=4;ctx.beginPath();ctx.arc(other.x+other.face*26,other.y-23,25,other.face===1?-1:2,other.face===1?1:4);ctx.stroke();}ctx.restore();if(game.count===2)label(ctx,other.hp?`${other.id+1}P`:'♡',other.x,other.y-70,other.id?'#a9edff':'#ffdb82',14);}
     for(const particle of game.particles){ctx.globalAlpha=Math.min(1,particle.life*2);oval(ctx,particle.x,particle.y,3,3,particle.color);}ctx.globalAlpha=1;ctx.restore();
@@ -1374,7 +1607,7 @@ function assignPads(pads,slots){
   return slots.map(index=>connected.get(index)??available.shift()??null);
 }
 
-const GAME_VERSION='0.6.0';
+const GAME_VERSION='0.7.0';
 
 const NIGHT_LATER=[
   {name:'Канализация',mode:'depth',length:29,depth:5,spots:[{x:6,z:-3,kind:'croc'},{x:12,z:3,kind:'valve'},{x:24,z:-3,kind:'pipe'}],exit:{x:27,z:0},gaps:[],ledges:[]},
@@ -3167,6 +3400,18 @@ function show(name){
   activePanel=name;rebind=null;clearInput();
   const titles={skins:'Гардероб котиков',secrets:'Коллекция секреток',settings:'Настройки',controls:'Управление',pause:'Передышка',city:'Город после приключения',map:'Карта Нью-Йорка',win:'Город спасён!',restart:'Начать новое приключение?',evidence:game?CASES[game.index].title:'Улика',journal:'Досье расследования',deduction:'Куда исчез свет?',riddle:'Записка ночного Хранителя',relic:'След прежнего Хранителя'};
   el('panel-title').textContent=titles[name];body.replaceChildren();
+  if(name==='vertical'){
+    el('panel-title').textContent='Вертикальные уровни';
+    const grid=section('case-grid');
+    for(const [index,level] of Object.entries(VERTICAL_LEVELS)){
+      const card=section('case-card'),title=document.createElement('strong');title.textContent=level.name;
+      const secrets=level.sections.filter(stage=>stage.secret),finds=secrets.filter(stage=>save.verticalRelics.includes(stage.secret.id)).length;
+      const buttons=section('panel-actions');
+      buttons.append(button('Играть одному',()=>start(1,Number(index),false,true,null,true)),button('Играть вдвоём',()=>start(2,Number(index),false,true,null,true)));
+      card.append(title,paragraph(`Находки · ${finds}/${secrets.length}`),buttons);grid.append(card);
+    }
+    body.append(grid);
+  }
   if(name==='skins'){
     body.append(section('skin-art'));
     const players=section('panel-actions');for(const id of [0,1]){const switcher=button(`Игрок ${id+1}`,()=>{selectPlayer=id;show('skins');},'switch');switcher.setAttribute('aria-pressed',id===selectPlayer);players.append(switcher);}body.append(players);
@@ -3198,6 +3443,13 @@ function show(name){
     body.append(button('Убрать в досье',close,'action-button primary'));
   }
   if(name==='journal'){
+    for(const level of Object.values(VERTICAL_LEVELS))for(const stage of level.sections){
+      const secret=stage.secret;
+      if(!secret||!save.verticalClues.includes(secret.id))continue;
+      const card=section('case-card'),title=document.createElement('strong');
+      const found=save.verticalRelics.includes(secret.id);title.textContent=found?secret.relic:`Записка · ${stage.title}`;
+      card.append(title,paragraph(secret.text));body.append(card);
+    }
     const current=game && !game.free ? {index:game.index,checkpoint:game.checkpoint>=MID_FLAG} : save.run;
     for(const [index,entry] of NIGHT_LOG.entries()){
       const passed=save.levels.includes(index), active=current?.index===index;
@@ -3247,11 +3499,18 @@ function show(name){
   if(!dialog.open){focusBefore=document.activeElement;dialog.showModal();}
 }
 function newAdventure(count){save.deduced=false;save.ending=null;start(count);}
-function checkpoint(){if(!game||game.free)return;save.run={count:game.count,index:game.index,checkpoint:game.checkpoint>=MID_FLAG,arena:game.checkpoint===ARENA_FLAG};write();}
-function start(count,index=0,free=false,flag=false){
-  close();game=createGame(save,count,index,free,flag);el('menu').hidden=true;el('play').hidden=false;el('map').hidden=!free;el('stage').classList.toggle('coop',count===2);clearInput();el('toast').hidden=true;clearTimeout(toastTimer);view=undefined;touchButtons(count);checkpoint();el('pause').focus();audio.set(musicTrack(game));
-  sync();
-  if(!free)showLog(flag);
+function checkpoint(){
+  if(!game||game.free||game.verticalTrial)return;
+  const room=game.room?.parent??game.room;
+  save.run={count:game.count,index:game.index,checkpoint:game.checkpoint>=MID_FLAG,arena:game.checkpoint===ARENA_FLAG};
+  if(room?.layout.kind==='vertical')save.run.vertical={section:room.layout.id,flag:room.flag};
+  write();
+}
+function start(count,index=0,free=false,flag=false,vertical=null,trial=false){
+  close();game=createGame(save,count,index,free,flag);el('menu').hidden=true;el('play').hidden=false;el('map').hidden=!free;el('stage').classList.toggle('coop',count===2);clearInput();el('toast').hidden=true;clearTimeout(toastTimer);view=undefined;touchButtons(count);el('pause').focus();audio.set(musicTrack(game));
+  if(vertical||trial)enterVertical(game,vertical);
+  game.verticalTrial=trial;checkpoint();sync();
+  if(!free&&!vertical&&!trial)showLog(flag);
 }
 function showLog(atFlag){
   const entry=NIGHT_LOG[game.index], node=el('toast');
@@ -3263,8 +3522,8 @@ function back(){radioVoice.stop();close();if(game&&!game.complete)checkpoint();g
 function toast(text,duration=4300,radio=false){if(!text)return;const node=el('toast');node.classList.remove('field-log');node.classList.toggle('radio',radio);node.textContent=text;node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{node.hidden=true;},duration);}
 function sync(){
   const boss=game.boss,lead=game.players.find(player=>player.hp)||game.players[0], furthest=Math.max(...game.players.map(player=>player.x));
-  el('chapter').textContent=game.room?.layout.kind==='route'?'ОБХОДНОЙ МАРШРУТ':game.room?'СЕКРЕТНАЯ КОМНАТА':game.free?'СВОБОДНЫЙ ГОРОД':`ГЛАВА ${String(game.index+1).padStart(2,'0')} / ${LEVELS.length}`;
-  el('place').textContent=game.room?game.room.layout.name:game.level.name;
+  el('chapter').textContent=game.room?.layout.kind==='vertical'?game.room.layout.name:game.room?.layout.kind==='route'?'ОБХОДНОЙ МАРШРУТ':game.room?'СЕКРЕТНАЯ КОМНАТА':game.free?'СВОБОДНЫЙ ГОРОД':`ГЛАВА ${String(game.index+1).padStart(2,'0')} / ${LEVELS.length}`;
+  el('place').textContent=game.room?.layout.title||game.room?.layout.name||game.level.name;
   el('stats').textContent=`${game.players.map(player=>`${game.count===2?`${player.id+1}P `:''}${player.hp} ♥`).join(' · ')}  |  ${game.snacks} 🥓 · ◈ ${game.beacons}/3${game.key?'  ⚿':''}`;
   let objective=game.layout.hint;
   if(game.room){const room=game.room,task=room.layout;objective=room.got?'Сокровище найдено. Действие у двери слева — выход.':room.ready&&task.kind!=='climb'?'Сундук открыт! Подойдите и нажмите «Действие».':task.hint+(room.progress.length?(' · '+room.progress.length+'/'+task.nodes.length):'');}
@@ -3318,6 +3577,9 @@ function events(){
     if(event.type==='broadcast'&&!save.muted&&save.sfx>0)radioVoice.say(event.text,{repeat:true});
     if(event.type==='checkpoint'){checkpoint();if(!game.free)showLog(true);}
     if(event.type==='arena')checkpoint();
+    if(event.type==='vertical-save'||event.type==='vertical-exit')checkpoint();
+    if(event.type==='vertical-clue'||event.type==='vertical-relic')write();
+    if(event.type==='vertical-exit'&&game.verticalTrial){back();return;}
     if(['evidence','deduction','riddle'].includes(event.type)){write();show(event.type);}
     if(['found','cleared','passage'].includes(event.type))write();
     if(event.type==='found')show('relic');
@@ -3371,7 +3633,7 @@ dialog.addEventListener('close',()=>{activePanel=null;rebind=null;clearInput();i
 el('journal').onclick=()=>show('journal');el('close').onclick=close;el('pause').onclick=()=>show(game.complete?'win':'pause');el('map').onclick=()=>show('map');
 el('sound').onclick=()=>{save.muted=!save.muted;if(save.muted)radioVoice.stop();audio.update();write();refresh();};
 for(const item of document.querySelectorAll('[data-panel]'))item.onclick=()=>show(item.dataset.panel);
-for(const item of document.querySelectorAll('[data-action]'))item.onclick=()=>{const action=item.dataset.action;if(action==='city')show('city');else if(action==='continue'&&save.run)start(save.run.count,save.run.index,false,save.run.arena?'arena':save.run.checkpoint);else if(action==='new'||action==='coop'){if(save.run)show('restart');else newAdventure(action==='coop'?2:1);}};
+for(const item of document.querySelectorAll('[data-action]'))item.onclick=()=>{const action=item.dataset.action;if(action==='city')show('city');else if(action==='continue'&&save.run)start(save.run.count,save.run.index,false,save.run.arena?'arena':save.run.checkpoint,save.run.vertical);else if(action==='new'||action==='coop'){if(save.run)show('restart');else newAdventure(action==='coop'?2:1);}};
 refresh();requestAnimationFrame(loop);
 
 
