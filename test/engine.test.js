@@ -4,7 +4,8 @@ import {assignPads,mapPad,readPads} from '../src/gamepad.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ARENA_FLAG,defaultSave,END,FLOOR,LEVELS,loadSave,persist,SKINS} from '../src/data.js';
-import {createGame,crumbleState,platformY,step} from '../src/engine.js';
+import {createGame,crumbleState,enterVertical,platformY,step} from '../src/engine.js';
+import {VERTICAL_LEVELS} from '../src/vertical.js';
 const delta=1/120;
 function run(game,seconds,inputs=[]){for(let tick=0;tick<Math.round(seconds/delta);tick++)step(game,inputs,delta);}
 function at(player,x,y=FLOOR){Object.assign(player,{x,y,vx:0,vy:0,grounded:y===FLOOR,jumps:0,inv:2});}
@@ -91,8 +92,8 @@ test('ordinary enemies patrol every district and can be stomped or shot',()=>{
   assert.equal(walker.hp,0);assert.ok(cat.vy<0);assert.equal(game.snacks,1);
   at(cat,flier.x-47,flier.y+19);run(game,.10,[{special:true}]);assert.equal(flier.hp,0);
 });
-test('four vertical detours are traversable with normal controls and rejoin the second relay',()=>{
-  for(const index of [0,3,4,5]){
+test('the park and bridge detours rejoin the second relay',()=>{
+  for(const index of [0,4]){
     const game=createGame(defaultSave(),1,index,false,true),[streetCat]=game.players;
     at(streetCat,1600);step(game,[{use:true}],delta);
     const [cat]=game.players;
@@ -118,6 +119,79 @@ test('four vertical detours are traversable with normal controls and rejoin the 
     assert.equal(game.room,null);assert.ok(game.branchCleared);assert.equal(streetCat.x,2390);
     assert.deepEqual([...game.relays],[0]);assert.equal(game.snacks,5);
   }
+});
+test('all eight vertical itineraries are playable with ordinary movement and inputs',()=>{
+  for(const index of [3,5])for(const first of [0,1])for(const second of [0,1]){
+    const game=createGame(defaultSave(),1,index,false,true);
+    assert.ok(enterVertical(game));
+    for(let section=0;section<4;section++){
+      const {layout}=game.room,[cat]=game.players;
+      const exit=layout.exits[section===0?first:section===1?second:0];
+      const tick=input=>step(game,[input],delta);
+      const steer=x=>({right:x-cat.x>2,left:cat.x-x>2});
+      const walk=x=>{
+        for(let frame=0;frame<450;frame++){
+          const gap=Math.abs(cat.x-x);tick(steer(x));if(gap<3&&cat.grounded)break;
+        }
+      };
+      if(layout.down){
+        walk(layout.flag.x);walk(Math.max(405,layout.platforms.at(-1).x+26));
+      }else{
+        for(const [stepIndex,surface] of layout.platforms.entries()){
+          if(!stepIndex)continue;
+          const goal=stepIndex===3?layout.flag.x:stepIndex===layout.platforms.length-1?Math.max(401,Math.min(450,exit.x)):surface.x+surface.w/2;
+          for(let frame=0;frame<145;frame++){
+            tick({...steer(goal),jump:frame===0||frame===30});
+            if(frame>32&&cat.grounded&&Math.abs(cat.y-surface.y)<35&&Math.abs(cat.x-goal)<7)break;
+          }
+        }
+      }
+      assert.ok(game.room.flag,`${layout.id}: checkpoint reachable`);
+      walk(exit.x);tick({use:true});
+      assert.equal(game.room?.layout.id??null,exit.next,`${layout.id}: selected exit reachable`);
+    }
+    assert.ok(game.branchCleared);assert.equal(game.players[0].x,2390);assert.deepEqual([...game.relays],[0]);
+  }
+});
+test('six hidden vaults require clues, unlock actions, and the room puzzle',()=>{
+  for(const [index,level] of Object.entries(VERTICAL_LEVELS))for(const stage of level.sections.filter(item=>item.secret)){
+    const save=defaultSave(),game=createGame(save,2,Number(index),false,true);
+    enterVertical(game,{section:stage.id,flag:true});
+    const room=game.room,[cat]=game.players,{secret}=room.layout;
+    const act=(x,y,input)=>{at(cat,x,y);cat.hit=cat.mo=0;step(game,[input,{}],delta);};
+    act(secret.door.x,secret.door.y,{[secret.action]:true});assert.equal(room.opened,false);
+    act(secret.clue.x,secret.clue.y,{use:true});assert.deepEqual(save.verticalClues,[secret.id]);
+    act(secret.door.x,secret.door.y,{[secret.action]:true});assert.ok(room.opened);
+    act(secret.door.x,secret.door.y,{use:true});assert.equal(game.room.layout.kind,'vault');
+    const vault=game.room,[first,second]=game.players;
+    const interact=(cat,point,input,vy=0)=>{
+      at(cat,point.x,point.y);cat.hit=cat.mo=0;cat.vy=vy;step(game,cat.id?[{},input]:[input,{}],delta);
+    };
+    interact(first,vault.layout.chest,{use:true});assert.deepEqual(save.verticalRelics,[]);
+    if(vault.layout.order){
+      interact(first,vault.layout.nodes[2],{use:true});assert.equal(vault.progress.length,0);
+    }
+    for(const [position,node] of (vault.layout.order||[0,1,2]).entries()){
+      const task=vault.layout.task;
+      interact(position===1?second:first,vault.layout.nodes[node],{[task]:true});
+    }
+    assert.ok(vault.ready);interact(first,vault.layout.chest,{use:true});
+    assert.deepEqual(save.verticalRelics,[secret.id]);assert.equal(game.snacks,20);
+    interact(second,vault.layout.chest,{use:true});assert.equal(game.snacks,20);
+    interact(first,{x:87,y:FLOOR},{use:true});assert.equal(game.room,room);assert.equal(game.players[0],cat);
+  }
+});
+test('vertical checkpoints resume a chosen section, preserve the team and reject unknown sections',()=>{
+  const game=createGame(defaultSave(),2,5,false,true);
+  const original=game.players;
+  assert.equal(enterVertical(game,{section:'no-such-section'}),false);assert.equal(game.room,null);
+  assert.ok(enterVertical(game,{section:'ventilation',flag:true}));
+  const {flag}=game.room.layout;
+  assert.equal(game.players[0].y,flag.y);assert.equal(game.players[1].x,flag.x+40);
+  const [cat]=game.players;cat.x=960;cat.y=game.room.layout.bottom+5;
+  step(game,[],delta);assert.equal(cat.x,flag.x);assert.equal(cat.y,flag.y);
+  const {start}=game.room.layout;at(cat,start.x,start.y);cat.mo=0;step(game,[{use:true}],delta);
+  assert.equal(game.room,null);assert.equal(game.players,original);assert.equal(game.relays.size,0);
 });
 test('free exploration, skin-gated secrets, save round trip',()=>{
   const save=defaultSave();const game=createGame(save,2,8,true);

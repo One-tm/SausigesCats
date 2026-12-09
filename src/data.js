@@ -26,7 +26,7 @@ export const KEY_DEFAULTS = [
   {left:'KeyA',right:'KeyD',jump:'KeyW',use:'KeyS',attack:'KeyF',special:'KeyG',dash:'KeyH'},
   {left:'ArrowLeft',right:'ArrowRight',jump:'ArrowUp',use:'ArrowDown',attack:'KeyK',special:'KeyL',dash:'KeyJ'}
 ];
-export function defaultSave(){return {version:1,unlocked:[0,1],skins:[0,1],secrets:[],bosses:[],levels:[],evidence:[],huntNotes:[],huntSolved:[],huntOpened:[],deduced:false,ending:null,win:false,run:null,music:.42,sfx:.64,muted:false,keys:KEY_DEFAULTS.map(keys=>({...keys}))};}
+export function defaultSave(){return {version:1,unlocked:[0,1],skins:[0,1],secrets:[],verticalClues:[],verticalRelics:[],bosses:[],levels:[],evidence:[],huntNotes:[],huntSolved:[],huntOpened:[],deduced:false,ending:null,win:false,run:null,music:.42,sfx:.64,muted:false,keys:KEY_DEFAULTS.map(keys=>({...keys}))};}
 export function loadSave(storage){try{const raw=JSON.parse(storage.getItem('sausage-cats-v1'));return raw?.version===1?{...defaultSave(),...raw}:defaultSave();}catch{return defaultSave();}}
 export function persist(storage,save){try{storage.setItem('sausage-cats-v1',JSON.stringify(save));return true;}catch{return false;}}
 export function collect(list,value){if(!list.includes(value))list.push(value);}

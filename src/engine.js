@@ -3,6 +3,7 @@ import {caseMarker,RADIO_REPORTS} from './story.js';
 import {BRANCH_DOOR,CIRCUIT_GATE,districtLayout,hazardPhase,secretLayout,sideRoute} from './districts.js';
 import {ARENA_FLAG,ARENA_OFFSET,collect, END, FLOOR, LEVELS,MID_FLAG} from './data.js';
 import {arenaProjectile,arenaStomp,arenaStrike,arenaUse,createArenaFight,createPatrols,startCrownRitual,updateArenaFight,updatePatrols} from './combat.js';
+import {verticalLayout,verticalPulse,verticalVault} from './vertical.js';
 
 const near=(point,target,distance)=>Math.abs(point-target)<=distance;
 const avatars=(count,start=82)=>Array.from({length:count},(_,id)=>({id,x:start+id*40,y:FLOOR,vx:0,vy:0,face:1,hp:5,jumps:0,grounded:true,inv:0,hit:0,special:0,dash:0,airDash:false,land:0,stride:0,down:0,mo:0,shot:0,ride:null,lift:0}));
@@ -52,6 +53,62 @@ function huntAction(game,player,action){
   collect(save.huntOpened,index);emit(game,'passage','В окружении открылся проход. «Действие» — войти.');burst(game,layout.door,FLOOR-38,'#f9d18c');return true;
 }
 function nearNode(player,node,range=37){return near(player.x,node.x,range)&&near(player.y,node.y,38);}
+function roomSpawn(game,place){
+  game.players=avatars(game.count,place.x).map(player=>({...player,y:place.y,mo:.25}));
+}
+function moveVerticalTeam(game,place){
+  for(const player of game.players){
+    reset(player,place.x+player.id*40,place.y);player.mo=.25;
+  }
+}
+export function enterVertical(game,record){
+  const layout=verticalLayout(game.index,record?.section);
+  if(!layout)return false;
+  if(record)game.players.forEach(player=>reset(player,BRANCH_DOOR+player.id*32));
+  game.room={layout,players:game.players,flag:!!record?.flag,progress:[],opened:false};
+  roomSpawn(game,game.room.flag?layout.flag:layout.start);
+  return true;
+}
+function leaveVertical(game,room,cleared){
+  game.players=room.players;game.room=null;
+  if(cleared){
+    game.players.forEach(player=>reset(player,2390+player.id*35));
+    if(!game.branchCleared){game.branchCleared=true;game.relays.add(0);game.snacks+=5;}
+  }
+  emit(game,'vertical-exit',cleared?'Первое реле района включено.':'Вы вернулись к входу.');
+}
+function touchVertical(game,player,action){
+  const room=game.room,{layout}=room;
+  if(action==='touch'&&!room.flag&&player.hp&&player.grounded&&nearNode(player,layout.flag,48)){
+    room.flag=true;emit(game,'vertical-save','Контрольная точка секции.');return true;
+  }
+  const secret=layout.secret;
+  if(secret&&nearNode(player,secret.door,38)&&game.save.verticalClues.includes(secret.id)){
+    if(action==='use'&&(room.opened||game.save.verticalRelics.includes(secret.id))){
+      const vault=verticalVault(secret,layout.tint),got=game.save.verticalRelics.includes(secret.id);
+      game.room={layout:vault,parent:room,players:game.players,progress:[],ready:got,got};
+      roomSpawn(game,{x:110,y:FLOOR});emit(game,'secret',vault.name);return true;
+    }
+    if(action===secret.action){
+      room.opened=true;emit(game,'notice','За панелью открылся проход. Нажмите «Действие».');return true;
+    }
+  }
+  if(action!=='use')return false;
+  if(secret&&!game.save.verticalClues.includes(secret.id)&&nearNode(player,secret.clue,31)){
+    collect(game.save.verticalClues,secret.id);emit(game,'vertical-clue',secret.text);return true;
+  }
+  const exit=layout.exits.find(portal=>nearNode(player,portal,48));
+  if(exit){
+    if(!room.flag){emit(game,'notice','Сначала пройдите через флажок в этой секции.');reset(player,layout.start.x,layout.start.y);return true;}
+    if(exit.next){
+      room.layout=verticalLayout(game.index,exit.next);room.flag=false;room.opened=false;
+      moveVerticalTeam(game,room.layout.start);emit(game,'vertical-save',room.layout.title);
+    }else leaveVertical(game,room,true);
+    return true;
+  }
+  if(nearNode(player,layout.start,43)){leaveVertical(game,room,false);return true;}
+  return false;
+}
 function advanceNodes(game,layout,progress,index){
   if(layout.order){
     if(layout.order[progress.length]!==index){progress.length=0;if(layout.order[0]===index)progress.push(index);emit(game,'notice','Порядок сбился. Сверьтесь с подсказкой и попробуйте снова.');return false;}
@@ -61,6 +118,21 @@ function advanceNodes(game,layout,progress,index){
 }
 function touchRoom(game,player,action){
   const room=game.room,{layout}=room;
+  if(layout.kind==='vertical')return touchVertical(game,player,action);
+  if(layout.kind==='vault'){
+    if(action==='use'&&player.x<169){game.players=room.players;game.room=room.parent;return true;}
+    if(action==='use'&&nearNode(player,layout.chest,43)){
+      if(!room.ready){emit(game,'notice',layout.hint);return true;}
+      if(!room.got){room.got=true;collect(game.save.verticalRelics,layout.secret.id);game.snacks+=20;emit(game,'vertical-relic',`Находка: ${layout.secret.relic}`);}
+      return true;
+    }
+    if(room.ready||action!==layout.task)return false;
+    const node=layout.nodes.findIndex(point=>nearNode(player,point,40));
+    if(node<0)return false;
+    room.ready=advanceNodes(game,layout,room.progress,node);
+    if(room.ready)emit(game,'gate','Сундук открыт. Нажмите «Действие» у сундука.');
+    return true;
+  }
   if(layout.kind==='route'){
     if(action!=='use')return false;
     const relay=layout.nodes.findIndex(node=>nearNode(player,node,48));
@@ -106,17 +178,19 @@ function terrainForce(game,player){
   let force=0;
   for(const zone of game.room?.layout.zones||game.layout.zones){
     if(player.x<zone.x||player.x>zone.x+zone.w)continue;
-    if(zone.lift&&player.y>260&&player.y<520&&player.lift===0){player.vy=Math.min(player.vy,zone.lift);player.jumps=0;player.lift=.8;player.grounded=false;player.ride=null;}
+    if(zone.y!==undefined&&(player.y<zone.y-87||player.y>zone.y+22))continue;
+    if(zone.lift&&(zone.y!==undefined||player.y>260&&player.y<520)&&player.lift===0){player.vy=Math.min(player.vy,zone.lift);player.jumps=0;player.lift=.8;player.grounded=false;player.ride=null;}
     if(zone.kind==='wind'&&!player.grounded)force+=Math.sin(game.time*1.35)*zone.force;
-    if((zone.kind==='water'&&player.y>410)||(zone.kind==='belt'&&player.y>FLOOR-8))force+=zone.force;
+    if((zone.kind==='water'&&player.y>(zone.y??FLOOR)-60)||(zone.kind==='belt'&&player.y>FLOOR-8))force+=zone.force;
   }
   return force;
 }
 function updatePlayer(game,player,input,delta){
   const room=game.room,boss=game.boss;
-  const route=room?.layout.kind==='route'?room.layout:null;
+  const route=room?.layout.kind==='route'||room?.layout.kind==='vertical'?room.layout:null;
+  const spawn=room?.flag?route.flag:route?.start;
   for(const timer of ['inv','hit','special','dash','mo','shot','lift','land'])player[timer]=Math.max(0,player[timer]-delta);
-  if(!player.hp){player.down-=delta;if(player.down<=0)reset(player,route?.start.x??(room?110:game.checkpoint),route?.start.y);return;}
+  if(!player.hp){player.down-=delta;if(player.down<=0)reset(player,spawn?.x??(room?110:game.checkpoint),spawn?.y);return;}
   const direction=Number(!!input.right)-Number(!!input.left);
   if(direction)player.face=direction;
   player.vx=(player.dash>.08?player.face*690:direction*262);
@@ -135,15 +209,18 @@ function updatePlayer(game,player,input,delta){
   if(input.use&&player.mo===0){
     player.mo=.23;emit(game,'meow');
     const friend=game.players.find(other=>other!==player&&near(other.x,player.x,64)&&near(other.y,player.y,78));
-    if(friend&&!friend.hp){reset(friend,player.x+player.face*29);emit(game,'secret','Напарник снова на лапах!');}
-    else if(room&&!route&&player.x<169){game.players=room.players;game.room=null;return;}
+    if(friend&&!friend.hp){reset(friend,player.x+player.face*29,player.y);emit(game,'secret','Напарник снова на лапах!');}
+    else if(room&&!route&&room.layout.kind!=='vault'&&player.x<169){game.players=room.players;game.room=null;return;}
     else if(room&&touchRoom(game,player,'use')){return;}
     else if(!room&&arenaUse(game,player,ping)){return;}
     else if(!room&&game.branch&&!game.free&&near(player.x,BRANCH_DOOR,40)&&near(player.y,FLOOR,38)){
       const {branch}=game;
-      game.room={players:game.players,layout:branch,ready:false,progress:[]};
-      game.players=avatars(game.count,branch.start.x).map(cat=>({...cat,y:branch.start.y,mo:.25}));
-      emit(game,'secret',branch.name);return;
+      if(enterVertical(game))emit(game,'vertical-save',branch.name);
+      else {
+        game.room={players:game.players,layout:branch,ready:false,progress:[]};
+        roomSpawn(game,branch.start);emit(game,'secret',branch.name);
+      }
+      return;
     }
     else if(!room&&!game.free&&game.relays.size<game.layout.relays.length&&game.layout.relays.some((relay,index)=>{
       if(!nearNode(player,relay,48)||game.relays.has(index))return false;
@@ -164,7 +241,7 @@ function updatePlayer(game,player,input,delta){
   const force=terrainForce(game,player),oldX=player.x;
   if(player.ride){player.x+=platformX(player.ride,game.time)-platformX(player.ride,game.time-delta);player.y+=platformY(player.ride,game.time)-platformY(player.ride,game.time-delta);}
   const oldY=player.y;
-  player.x=Math.min(room?720:END+28,Math.max(26,player.x+(player.vx+force)*delta));
+  player.x=Math.min(room?(route?.width??750)-30:END+28,Math.max(26,player.x+(player.vx+force)*delta));
   if(!room&&!game.gate&&oldX<=game.layout.gate&&player.x>game.layout.gate-20)player.x=game.layout.gate-20;
   if(!room&&!game.free&&game.relays.size<game.layout.relays.length&&oldX<=CIRCUIT_GATE&&player.x>CIRCUIT_GATE-20)player.x=CIRCUIT_GATE-20;
   const wasGrounded=player.grounded;
@@ -191,7 +268,10 @@ function updatePlayer(game,player,input,delta){
     }
   }
   if(!room&&player.grounded&&player.y===FLOOR&&game.layout.springs.some(x=>near(player.x,x,19))){player.vy=-735;player.grounded=false;player.ride=null;emit(game,'jump');burst(game,player.x,FLOOR,'#9bfbcb');}
-  if(player.y>(route?.bottom??650)){damage(game,player);Object.assign(player,{x:route?.start.x??(room?110:game.checkpoint),y:route?.start.y??FLOOR,vx:0,vy:0,jumps:0,dash:0,airDash:false,grounded:true,ride:null});}
+  if(player.y>(route?.bottom??650)){damage(game,player);Object.assign(player,{x:spawn?.x??(room?110:game.checkpoint),y:spawn?.y??FLOOR,vx:0,vy:0,jumps:0,dash:0,airDash:false,grounded:true,ride:null});}
+  if(route?.hazards)for(const hazard of route.hazards){
+    if(player.x>hazard.x&&player.x<hazard.x+hazard.w&&player.y>hazard.y-47&&player.y<hazard.y+8&&verticalPulse(hazard,game.time)==='active')damage(game,player);
+  }
   if(room){touchRoom(game,player,'touch');return;}
   for(const hazard of game.layout.hazards){if(player.x>=hazard.x&&player.x<=hazard.x+hazard.w&&player.y>FLOOR-(hazard.kind==='train'?56:43)&&hazardPhase(hazard,game.time)==='active')damage(game,player);}
   for(const snack of game.layout.snacks){if(!snack.got&&near(player.x,snack.x,25)&&near(player.y-26,snack.y,29)){snack.got=true;game.snacks++;if(snack.beacon){
@@ -217,8 +297,8 @@ export function step(game,inputs,delta){
   game.time+=delta;
   for(const [surface,started] of game.crumbles)if(game.time-started>=2.8)game.crumbles.delete(surface);
   game.soloPlate=Math.max(0,game.soloPlate-delta);
-  const original=game.players;
-  for(const player of original){updatePlayer(game,player,inputs[player.id]||{},delta);if(game.players!==original)break;}
+  const original=game.players,originalLayout=game.room?.layout;
+  for(const player of original){updatePlayer(game,player,inputs[player.id]||{},delta);if(game.players!==original||game.room?.layout!==originalLayout)break;}
   if(game.room?.layout.kind==='plates'&&!game.room.ready&&game.count===2&&game.room.layout.nodes.every(node=>occupied(game,node.x))){game.room.ready=true;emit(game,'gate','Противовесы сработали. Заберите награду!');}
   if(!game.room){
     if(!game.gate&&game.layout.mechanic==='plates'&&(game.count===1?game.soloPlate>0:game.layout.plates.every(plate=>occupied(game,plate)))){game.gate=true;emit(game,'gate','Ворота открыты!');}

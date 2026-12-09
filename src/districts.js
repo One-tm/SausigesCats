@@ -1,4 +1,5 @@
 import {ARENA_OFFSET,END,FLOOR} from './data.js';
+import {verticalLayout} from './vertical.js';
 
 const plank=(x,y,w,options={})=>({x,y,w,...options});
 const ground=ranges=>ranges.map(([start,end])=>plank(start,FLOOR,end-start));
@@ -30,21 +31,19 @@ export const CIRCUIT_GATE=2810;
 export const BRANCH_DOOR=1600;
 const sideRoutes={
   0:{name:'Под корнями парка',down:true,tint:'#ae7652'},
-  3:{name:'Глубокий коллектор',down:true,tint:'#56caad'},
   4:{name:'Башня над пролётом',down:false,tint:'#e6ab72'},
-  5:{name:'Подъём на небоскрёб',down:false,tint:'#84cfff'}
 };
 export function sideRoute(index){
+  const vertical=verticalLayout(index);
+  if(vertical)return vertical;
   const route=sideRoutes[index];
   if(!route)return null;
   if(route.down){
-    const sewer=index===3;
     return {...route,kind:'route',hint:'Спускайтесь по шахте. У нижнего шлюза нажмите «Действие».',start:node(115,210,'↩'),finish:node(630,1060,'↗'),bottom:1210,
-      platforms:[plank(58,210,207),plank(312,335,174,{motion:36}),plank(485,465,153),plank(260,598,170),plank(77,732,151),plank(340,861,158,sewer?{motion:31}:{crumble:true}),plank(500,1060,195)],zones:[],nodes:[node(340,598,'I'),node(420,861,'II')]};
+      platforms:[plank(58,210,207),plank(312,335,174,{motion:36}),plank(485,465,153),plank(260,598,170),plank(77,732,151),plank(340,861,158,{crumble:true}),plank(500,1060,195)],zones:[],nodes:[node(340,598,'I'),node(420,861,'II')]};
   }
-  const rooftop=index===5;
   return {...route,kind:'route',hint:'Поднимайтесь по уступам и дождитесь подъёмников. На крыше нажмите «Действие».',start:node(115,FLOOR,'↩'),finish:node(609,-347,'↗'),bottom:650,
-    platforms:[plank(54,FLOOR,215),plank(248,344,142),plank(385,221,154,{lift:28}),plank(212,101,145),plank(379,-24,137,rooftop?{crumble:true}:{motion:28}),plank(538,-127,123),plank(380,-237,125,{lift:20}),plank(542,-347,143)],zones:[],nodes:[node(458,221,'I'),node(588,-127,'II')]};
+    platforms:[plank(54,FLOOR,215),plank(248,344,142),plank(385,221,154,{lift:28}),plank(212,101,145),plank(379,-24,137,{motion:28}),plank(538,-127,123),plank(380,-237,125,{lift:20}),plank(542,-347,143)],zones:[],nodes:[node(458,221,'I'),node(588,-127,'II')]};
 }
 export function districtLayout(index){
  const layout=configs[index];

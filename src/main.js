@@ -6,7 +6,8 @@ import {whenCostumesReady} from './art.js';
 import {NIGHT_LOG,CASES,caseMarker,endingText,theories,validTheory} from './story.js';
 import {assignPads,mapPad,readPads} from './gamepad.js';
 import {ACTIONS,ARENA_FLAG,collect,END,KEY_DEFAULTS,LEVELS,loadSave,MID_FLAG,persist,SKINS} from './data.js';
-import {createGame,step} from './engine.js';
+import {createGame,enterVertical,step} from './engine.js';
+import {VERTICAL_LEVELS} from './vertical.js';
 import {cat,render} from './render.js';
 import {GameAudio,musicTrack} from './audio.js';
 import {GAME_VERSION} from './version.js';
@@ -36,6 +37,18 @@ function show(name){
   activePanel=name;rebind=null;clearInput();
   const titles={skins:'Гардероб котиков',secrets:'Коллекция секреток',settings:'Настройки',controls:'Управление',pause:'Передышка',city:'Город после приключения',map:'Карта Нью-Йорка',win:'Город спасён!',restart:'Начать новое приключение?',evidence:game?CASES[game.index].title:'Улика',journal:'Досье расследования',deduction:'Куда исчез свет?',riddle:'Записка ночного Хранителя',relic:'След прежнего Хранителя'};
   el('panel-title').textContent=titles[name];body.replaceChildren();
+  if(name==='vertical'){
+    el('panel-title').textContent='Вертикальные уровни';
+    const grid=section('case-grid');
+    for(const [index,level] of Object.entries(VERTICAL_LEVELS)){
+      const card=section('case-card'),title=document.createElement('strong');title.textContent=level.name;
+      const secrets=level.sections.filter(stage=>stage.secret),finds=secrets.filter(stage=>save.verticalRelics.includes(stage.secret.id)).length;
+      const buttons=section('panel-actions');
+      buttons.append(button('Играть одному',()=>start(1,Number(index),false,true,null,true)),button('Играть вдвоём',()=>start(2,Number(index),false,true,null,true)));
+      card.append(title,paragraph(`Находки · ${finds}/${secrets.length}`),buttons);grid.append(card);
+    }
+    body.append(grid);
+  }
   if(name==='skins'){
     body.append(section('skin-art'));
     const players=section('panel-actions');for(const id of [0,1]){const switcher=button(`Игрок ${id+1}`,()=>{selectPlayer=id;show('skins');},'switch');switcher.setAttribute('aria-pressed',id===selectPlayer);players.append(switcher);}body.append(players);
@@ -67,6 +80,13 @@ function show(name){
     body.append(button('Убрать в досье',close,'action-button primary'));
   }
   if(name==='journal'){
+    for(const level of Object.values(VERTICAL_LEVELS))for(const stage of level.sections){
+      const secret=stage.secret;
+      if(!secret||!save.verticalClues.includes(secret.id))continue;
+      const card=section('case-card'),title=document.createElement('strong');
+      const found=save.verticalRelics.includes(secret.id);title.textContent=found?secret.relic:`Записка · ${stage.title}`;
+      card.append(title,paragraph(secret.text));body.append(card);
+    }
     const current=game && !game.free ? {index:game.index,checkpoint:game.checkpoint>=MID_FLAG} : save.run;
     for(const [index,entry] of NIGHT_LOG.entries()){
       const passed=save.levels.includes(index), active=current?.index===index;
@@ -116,11 +136,18 @@ function show(name){
   if(!dialog.open){focusBefore=document.activeElement;dialog.showModal();}
 }
 function newAdventure(count){save.deduced=false;save.ending=null;start(count);}
-function checkpoint(){if(!game||game.free)return;save.run={count:game.count,index:game.index,checkpoint:game.checkpoint>=MID_FLAG,arena:game.checkpoint===ARENA_FLAG};write();}
-function start(count,index=0,free=false,flag=false){
-  close();game=createGame(save,count,index,free,flag);el('menu').hidden=true;el('play').hidden=false;el('map').hidden=!free;el('stage').classList.toggle('coop',count===2);clearInput();el('toast').hidden=true;clearTimeout(toastTimer);view=undefined;touchButtons(count);checkpoint();el('pause').focus();audio.set(musicTrack(game));
-  sync();
-  if(!free)showLog(flag);
+function checkpoint(){
+  if(!game||game.free||game.verticalTrial)return;
+  const room=game.room?.parent??game.room;
+  save.run={count:game.count,index:game.index,checkpoint:game.checkpoint>=MID_FLAG,arena:game.checkpoint===ARENA_FLAG};
+  if(room?.layout.kind==='vertical')save.run.vertical={section:room.layout.id,flag:room.flag};
+  write();
+}
+function start(count,index=0,free=false,flag=false,vertical=null,trial=false){
+  close();game=createGame(save,count,index,free,flag);el('menu').hidden=true;el('play').hidden=false;el('map').hidden=!free;el('stage').classList.toggle('coop',count===2);clearInput();el('toast').hidden=true;clearTimeout(toastTimer);view=undefined;touchButtons(count);el('pause').focus();audio.set(musicTrack(game));
+  if(vertical||trial)enterVertical(game,vertical);
+  game.verticalTrial=trial;checkpoint();sync();
+  if(!free&&!vertical&&!trial)showLog(flag);
 }
 function showLog(atFlag){
   const entry=NIGHT_LOG[game.index], node=el('toast');
@@ -132,8 +159,8 @@ function back(){radioVoice.stop();close();if(game&&!game.complete)checkpoint();g
 function toast(text,duration=4300,radio=false){if(!text)return;const node=el('toast');node.classList.remove('field-log');node.classList.toggle('radio',radio);node.textContent=text;node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{node.hidden=true;},duration);}
 function sync(){
   const boss=game.boss,lead=game.players.find(player=>player.hp)||game.players[0], furthest=Math.max(...game.players.map(player=>player.x));
-  el('chapter').textContent=game.room?.layout.kind==='route'?'ОБХОДНОЙ МАРШРУТ':game.room?'СЕКРЕТНАЯ КОМНАТА':game.free?'СВОБОДНЫЙ ГОРОД':`ГЛАВА ${String(game.index+1).padStart(2,'0')} / ${LEVELS.length}`;
-  el('place').textContent=game.room?game.room.layout.name:game.level.name;
+  el('chapter').textContent=game.room?.layout.kind==='vertical'?game.room.layout.name:game.room?.layout.kind==='route'?'ОБХОДНОЙ МАРШРУТ':game.room?'СЕКРЕТНАЯ КОМНАТА':game.free?'СВОБОДНЫЙ ГОРОД':`ГЛАВА ${String(game.index+1).padStart(2,'0')} / ${LEVELS.length}`;
+  el('place').textContent=game.room?.layout.title||game.room?.layout.name||game.level.name;
   el('stats').textContent=`${game.players.map(player=>`${game.count===2?`${player.id+1}P `:''}${player.hp} ♥`).join(' · ')}  |  ${game.snacks} 🥓 · ◈ ${game.beacons}/3${game.key?'  ⚿':''}`;
   let objective=game.layout.hint;
   if(game.room){const room=game.room,task=room.layout;objective=room.got?'Сокровище найдено. Действие у двери слева — выход.':room.ready&&task.kind!=='climb'?'Сундук открыт! Подойдите и нажмите «Действие».':task.hint+(room.progress.length?(' · '+room.progress.length+'/'+task.nodes.length):'');}
@@ -187,6 +214,9 @@ function events(){
     if(event.type==='broadcast'&&!save.muted&&save.sfx>0)radioVoice.say(event.text,{repeat:true});
     if(event.type==='checkpoint'){checkpoint();if(!game.free)showLog(true);}
     if(event.type==='arena')checkpoint();
+    if(event.type==='vertical-save'||event.type==='vertical-exit')checkpoint();
+    if(event.type==='vertical-clue'||event.type==='vertical-relic')write();
+    if(event.type==='vertical-exit'&&game.verticalTrial){back();return;}
     if(['evidence','deduction','riddle'].includes(event.type)){write();show(event.type);}
     if(['found','cleared','passage'].includes(event.type))write();
     if(event.type==='found')show('relic');
@@ -240,7 +270,7 @@ dialog.addEventListener('close',()=>{activePanel=null;rebind=null;clearInput();i
 el('journal').onclick=()=>show('journal');el('close').onclick=close;el('pause').onclick=()=>show(game.complete?'win':'pause');el('map').onclick=()=>show('map');
 el('sound').onclick=()=>{save.muted=!save.muted;if(save.muted)radioVoice.stop();audio.update();write();refresh();};
 for(const item of document.querySelectorAll('[data-panel]'))item.onclick=()=>show(item.dataset.panel);
-for(const item of document.querySelectorAll('[data-action]'))item.onclick=()=>{const action=item.dataset.action;if(action==='city')show('city');else if(action==='continue'&&save.run)start(save.run.count,save.run.index,false,save.run.arena?'arena':save.run.checkpoint);else if(action==='new'||action==='coop'){if(save.run)show('restart');else newAdventure(action==='coop'?2:1);}};
+for(const item of document.querySelectorAll('[data-action]'))item.onclick=()=>{const action=item.dataset.action;if(action==='city')show('city');else if(action==='continue'&&save.run)start(save.run.count,save.run.index,false,save.run.arena?'arena':save.run.checkpoint,save.run.vertical);else if(action==='new'||action==='coop'){if(save.run)show('restart');else newAdventure(action==='coop'?2:1);}};
 refresh();requestAnimationFrame(loop);
 
 

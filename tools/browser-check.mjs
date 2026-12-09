@@ -81,18 +81,30 @@ async function checkGameplay(page,mobile){
   await cross(55,1240);await cross(52,835);await park.keyboard.press('s');await park.clock.runFor(65);
   await walk(565);
   assert.equal(await park.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).run.arena),true);
-  for(const [index,name,snapshot] of [[3,'Глубокий коллектор','sewer-descent-2d'],[5,'Подъём на небоскрёб','rooftop-climb-2d']]){
+  for(const [index,name] of [[3,'Приёмная шахта'],[5,'Пожарная лестница']]){
     await park.evaluate(i=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:i,checkpoint:true}})),index);
     await park.reload();await park.getByRole('button',{name:'Продолжить'}).click();await park.clock.runFor(90);
     await walk(726);await park.keyboard.press('s');await park.clock.runFor(300);
     assert.equal(await park.locator('#place').innerText(),name);
-    if(index===3){await walk(645);await park.clock.runFor(350);await walk(475);await park.clock.runFor(150);}
-    else{
-      await walk(394);await park.keyboard.down('d');await park.keyboard.press('w');await park.clock.runFor(265);
-      await park.keyboard.press('w');await park.clock.runFor(100);await park.keyboard.up('d');await park.clock.runFor(480);
-    }
-    await park.screenshot({path:`docs/screenshots/${snapshot}.png`});
+    assert.ok(await park.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).run.vertical));
   }
+  await park.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:3,checkpoint:true,vertical:{section:'intake',flag:true}}})));
+  await park.reload();await park.getByRole('button',{name:'Продолжить'}).click();await park.clock.runFor(300);
+  await park.screenshot({path:'docs/screenshots/sewer-descent-2d.png'});
+  await walk(240);await park.clock.runFor(500);
+  await park.keyboard.down('a');await park.clock.runFor(308);await park.keyboard.up('a');
+  await park.keyboard.press('s');await park.clock.runFor(100);
+  assert.equal(await park.locator('#place').innerText(),'Водосброс');
+  const savedCircuit=await park.evaluate(()=>localStorage.getItem('sausage-cats-v1'));
+  await park.reload();await park.getByRole('button',{name:'Вертикальные уровни'}).click();
+  const tower=park.locator('.case-card').filter({hasText:'Подъём на небоскрёб'});
+  await tower.getByRole('button',{name:'Играть вдвоём'}).click();await park.clock.runFor(100);
+  assert.match(await park.locator('#stats').innerText(),/1P.+2P/);
+  assert.equal(await park.evaluate(()=>localStorage.getItem('sausage-cats-v1')),savedCircuit);
+  await park.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:5,checkpoint:true,vertical:{section:'scaffold',flag:true}}})));
+  await park.reload();await park.getByRole('button',{name:'Продолжить'}).click();await park.clock.runFor(100);
+  assert.equal(await park.locator('#place').innerText(),'Наружные леса');
+  await park.screenshot({path:'docs/screenshots/rooftop-climb-2d.png'});
   const metro=await browser.newPage({viewport:{width:1280,height:780}});listen(metro);await metro.goto(url);
   await metro.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:1,checkpoint:false}})));
   await metro.reload();await metro.clock.install();await metro.getByRole('button',{name:'Продолжить'}).click();
