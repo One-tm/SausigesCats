@@ -44,23 +44,73 @@ const arenaPatterns={
   wave:{hp:3,interval:2.4,hint:'Откройте три заслонки кнопкой «Действие». Перепрыгивайте волны.'},
   slam:{hp:2,interval:3.5,hint:'Встаньте за подпоркой. Выманите Бульдога и отскочите.'},
   ghost:{hp:3,interval:2.0,hint:'Зажгите фонарь кнопкой «Действие» и бейте проявившегося Призрака.'},
+  mosaic:{hp:3,interval:3.2,hint:'Прыгните на мигающую плитку.'},
+  basket:{hp:3,hint:'Подберите мяч кнопкой «Действие».'},
   king:{hp:76,interval:2.25,hint:'Уклоняйтесь от лучей и бейте Хранителя лапкой или магией.'}
 };
 export function createArenaFight(pattern){
   const {hp}=arenaPatterns[pattern];
   const make=(kind,positions,heights=[])=>positions.map((x,index)=>({kind,x,y:heights[index]??FLOOR,done:false}));
-  const props={beam:make('cell',[3040,3220,3490],[FLOOR-28,FLOOR-100,FLOOR-28]),wave:make('valve',[3060,3250,3470]),slam:make('post',[3060,3490]),ghost:make('lamp',[3035,3480])};
-  return {pattern,x:arenaCenter,y:FLOOR,hp,max:hp,props:props[pattern]||[],phase:1,clock:0,attack:0,flash:0,intro:0,active:false,dead:false,reveal:0,charge:null};
+  const props={beam:make('cell',[3040,3220,3490],[FLOOR-28,FLOOR-100,FLOOR-28]),wave:make('valve',[3060,3250,3470]),slam:make('post',[3060,3490]),ghost:make('lamp',[3035,3480]),mosaic:make('tile',[3070,3460,3265])};
+  return {pattern,x:pattern==='basket'?3460:arenaCenter,y:FLOOR,hp,max:hp,props:props[pattern]||[],phase:1,clock:0,attack:0,flash:0,intro:0,active:false,dead:false,reveal:0,charge:null,
+    ...(pattern==='basket'?{ball:null,serve:.48,hoopClock:0}:{})};
 }
 export function startCrownRitual(boss){
   boss.phase=2;boss.hp=boss.max=3;boss.intro=1.6;boss.clock=0;boss.attack=0;
   boss.props=[3130,3330,3515].map(x=>({kind:'rune',x,y:FLOOR,done:false}));
 }
 export function arenaHint(boss){
+  if(boss.pattern==='basket'&&boss.ball?.owner!=null)return boss.hp===3?'«Действие» рядом с корзиной — бросок.':boss.hp===2?'Прыгните и нажмите «Действие».':'Двойной прыжок → «Действие» в воздухе.';
+  if(boss.pattern==='mosaic')return `${arenaPatterns.mosaic.hint} · ${boss.max-boss.hp}/${boss.max}`;
   if(boss.pattern==='king'&&boss.phase===2)return `Погасите руны кнопкой «Действие» · ${boss.max-boss.hp}/${boss.max}`;
   if(boss.pattern==='ghost'&&boss.reveal>0)return 'Призрак проявился · атакуйте, пока горит фонарь!';
   if(boss.charge)return 'Бульдог разбегается · уйдите с линии!';
   return arenaPatterns[boss.pattern].hint;
+}
+const basketFlight=.45;
+export function basketRim(boss,ahead=0){
+  const time=boss.hoopClock+Math.max(0,ahead-boss.reveal);
+  return {x:3260+Math.sin(time*1.6)*(boss.hp===1?121:0),y:FLOOR-({3:68,2:131,1:211}[boss.hp]??68)};
+}
+function updateBasket(game,boss,targets,delta,hit){
+  if(!boss.reveal)boss.hoopClock+=delta;
+  const ball=boss.ball;
+  if(!ball){
+    if((boss.serve-=delta)>0||!targets.length)return;
+    const target=targets[boss.attack++%targets.length];
+    boss.ball={x:boss.x-28,y:FLOOR-76,vx:(Math.min(3500,Math.max(3000,target.x))-boss.x+28)/1.18,vy:-240};
+    return;
+  }
+  if(ball.owner!=null){
+    const owner=game.players[ball.owner];
+    if(!owner.hp||owner.x<2955){boss.ball=null;boss.serve=.55;}
+    return;
+  }
+  const gravity=ball.shot?900:515;
+  const elapsed=ball.shot?Math.min(delta,ball.shot.time):delta;
+  ball.x+=ball.vx*elapsed;ball.y+=(ball.vy+gravity*elapsed/2)*elapsed;ball.vy+=gravity*elapsed;
+  if(ball.shot){
+    ball.shot.time-=delta;
+    if(ball.shot.time>1e-8)return;
+    boss.ball=null;boss.serve=.73;
+    if(ball.shot.kind==='boss'){
+      boss.reveal=7;game.events.push({type:'gate',text:boss.hp===1?'Корзина на время остановилась.':'Кенгуру поймала мяч и подаст его снова.'});
+    }else if(Math.abs(ball.x-basketRim(boss).x)<=24){
+      hit(game,boss,1);
+      if(!boss.dead)game.events.push({type:'coach',voice:boss.hp===2?'basketJump':'basketDouble'});
+    }
+    return;
+  }
+  if(ball.y>=FLOOR-13){
+    ball.y=FLOOR-13;
+    if(ball.vy>115){ball.vy*=-.42;ball.vx*=.35;}
+    else ball.vy=ball.vx=0;
+  }
+  ball.x=Math.max(2970,Math.min(3535,ball.x));
+}
+function basketThrow(boss,player,kind,destination){
+  const x=player.x+player.face*23,y=player.y-34;
+  boss.ball={x,y,vx:(destination.x-x)/basketFlight,vy:(destination.y-y)/basketFlight-450*basketFlight,shot:{kind,time:basketFlight}};
 }
 function arenaAttack(game,boss,target){
   const direction=Math.sign(target.x-boss.x)||-1;
@@ -81,6 +131,8 @@ function arenaAttack(game,boss,target){
     boss.charge={time:.76,from:x,to:direction<0?3000:3545,direction};
   }else if(boss.pattern==='ghost'){
     for(const offset of [-36,36])combatShot(game,'wisp',x,FLOOR-84+offset,direction*225,-offset*.9,.4);
+  }else if(boss.pattern==='mosaic'){
+    for(const side of [-1,1])combatShot(game,'scannerWave',x,FLOOR-21,side*305,0,.72);
   }else if(boss.phase===1){
     combatShot(game,'crownRay',x,FLOOR-(boss.attack%2?34:87),direction*389,0,.65);
   }else{
@@ -94,6 +146,7 @@ export function updateArenaFight(game,boss,delta,hit,hurt){
   boss.reveal=Math.max(0,boss.reveal-delta);
   if(boss.intro>0)return;
   const cat=game.players.filter(player=>player.hp&&player.x>=2955);
+  if(boss.pattern==='basket'){updateBasket(game,boss,cat,delta,hit);return;}
   if(!cat.length&&!boss.charge)return;
   boss.clock+=delta;
   const interval=boss.phase===2?2.45:arenaPatterns[boss.pattern].interval;
@@ -123,6 +176,21 @@ export function updateArenaFight(game,boss,delta,hit,hurt){
 export function arenaUse(game,player,hit){
   const boss=game.boss;
   if(!boss?.active||boss.dead||boss.intro>0)return false;
+  if(boss.pattern==='basket'&&player.x>=2955){
+    const ball=boss.ball;
+    if(ball?.owner===player.id){
+      const rim=basketRim(boss,basketFlight);
+      if(!arenaNear(player.x,rim.x,222)){game.events.push({type:'notice',text:'Подойдите к корзине.'});return true;}
+      if(boss.hp<3&&player.y-34>rim.y+9){game.events.push({type:'notice',text:arenaHint(boss)});return true;}
+      basketThrow(boss,player,'rim',rim);game.events.push({type:'paw'});return true;
+    }
+    if(ball&&!ball.shot&&ball.owner==null&&arenaNear(ball.x,player.x,59)&&arenaNear(ball.y,player.y-24,51)){
+      ball.owner=player.id;game.events.push({type:'coin'});
+      if(boss.hp===3)game.events.push({type:'coach',voice:'basketShoot'});
+      return true;
+    }
+    return false;
+  }
   const prop=boss.props.find(node=>!node.done&&arenaNear(node.x,player.x,51)&&arenaNear(node.y,player.y,39));
   if(!prop)return false;
   if(prop.kind==='lamp'){
@@ -135,9 +203,20 @@ export function arenaUse(game,player,hit){
 export function arenaStrike(game,player,hit){
   const boss=game.boss;
   if(!boss?.active||boss.dead||boss.intro>0)return;
+  if(boss.pattern==='basket'&&boss.ball?.owner===player.id&&arenaNear(player.x,boss.x,255)){
+    basketThrow(boss,player,'boss',{x:boss.x,y:boss.y-58});return;
+  }
   const pie=game.shots.find(shot=>shot.kind==='pastry'&&!shot.friendly&&shot.warning<=0&&arenaNear(shot.x,player.x,83)&&arenaNear(shot.y,player.y-28,42));
   if(pie){pie.friendly=true;pie.kind='returnedPie';pie.vx=(Math.sign(boss.x-pie.x)||1)*610;pie.life=1.4;return;}
   if(arenaNear(player.x,boss.x,103)&&arenaNear(player.y,boss.y,83))arenaBodyHit(game,boss,'paw',hit);
+}
+export function arenaLanding(game,player,hit){
+  const boss=game.boss;
+  if(boss?.pattern!=='mosaic'||!boss.active||boss.dead||boss.intro>0||player.y!==FLOOR)return;
+  const tile=boss.props.find(prop=>!prop.done);
+  if(!tile||!arenaNear(player.x,tile.x,47))return;
+  tile.done=true;player.vy=-310;player.grounded=false;player.ride=null;player.jumps=1;
+  hit(game,boss,1);
 }
 function arenaBodyHit(game,boss,kind,hit){
   if(boss.pattern==='arc'&&kind==='returnedPie'||boss.pattern==='ghost'&&boss.reveal>0)hit(game,boss,1);

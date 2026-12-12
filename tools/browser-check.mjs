@@ -4,6 +4,7 @@ import {mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {GAME_VERSION} from '../src/version.js';
+import {LEVELS} from '../src/data.js';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||undefined});
@@ -31,7 +32,7 @@ async function checkMenus(){
 async function checkGameplay(page,mobile){
   await page.clock.install();
   assert.ok(await page.getByRole('button',{name:'Город после приключения'}).isDisabled());
-  await page.getByRole('button',{name:'Скины',exact:true}).click();assert.equal(await page.locator('.skin').count(),10);await page.screenshot({path:'docs/screenshots/skins.png'});
+  await page.getByRole('button',{name:'Скины',exact:true}).click();assert.equal(await page.locator('.skin').count(),12);await page.screenshot({path:'docs/screenshots/skins.png'});
   await page.getByRole('button',{name:'Закрыть'}).click();await page.getByRole('button',{name:'Играть вдвоём'}).click();
   assert.match(await page.locator('#toast').innerText(),/Мой дедушка не вернулся/);
   await page.keyboard.press('i');
@@ -111,7 +112,20 @@ async function checkGameplay(page,mobile){
   await metro.keyboard.down('d');await metro.clock.runFor(1510);await metro.keyboard.up('d');await metro.clock.runFor(2200);
   assert.match(await metro.locator('#objective').innerText(),/поезде/);await metro.screenshot({path:'docs/screenshots/metro.png'});
   const museum=await browser.newPage();listen(museum);await museum.goto(url);await museum.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:6,checkpoint:true,arena:true}})));
-  await museum.reload();await museum.clock.install();await museum.getByRole('button',{name:'Продолжить'}).click();await museum.keyboard.down('d');await museum.clock.runFor(2690);await museum.keyboard.up('d');await museum.keyboard.press('s');await museum.clock.runFor(50);
+  await museum.reload();await museum.clock.install();await museum.getByRole('button',{name:'Продолжить'}).click();
+  const moveMuseum=async (key,ms)=>{await museum.keyboard.down(key);await museum.clock.runFor(ms);await museum.keyboard.up(key);};
+  await moveMuseum('d',650);await museum.clock.runFor(1700);
+  await museum.screenshot({path:'docs/screenshots/mosaic-2d.png'});
+  for(const [index,key,ms] of [[0,'d',0],[1,'d',1490],[2,'a',745]]){
+    if(ms)await moveMuseum(key,ms);
+    for(let attempt=0;attempt<4;attempt++){
+      await museum.keyboard.press('w');await museum.clock.runFor(1090);
+      const objective=await museum.locator('#objective').innerText();
+      if(objective.includes(index===2?'порталу':`${index+1}/3`))break;
+      assert.ok(attempt<3,objective);
+    }
+  }
+  await moveMuseum('d',1150);await museum.keyboard.press('s');await museum.clock.runFor(50);
   await museum.getByRole('button',{name:'Свет унесла река.',exact:false}).click();assert.match(await museum.getByRole('status').last().innerText(),/противоречит/);
   await museum.getByRole('button',{name:'Свет отвели по кабелю',exact:false}).click();await museum.keyboard.press('s');await museum.clock.runFor(310);await museum.keyboard.press('s');await museum.clock.runFor(40);assert.equal(await museum.locator('#place').innerText(),'Заброшенная фабрика');
   const final=await browser.newPage({viewport:{width:1366,height:768}});listen(final);
@@ -491,16 +505,85 @@ async function checkSewer(){
   }
   await p.close();assert.deepEqual(errors,[]);console.log('Sewer solo/co-op, both attacks, Russian voice and late-game passages passed.');
 }
-async function checkDistrictArt(){
+async function checkBridge(){
+  for(const [count,route] of [[1,'ferry'],[2,'air']]){
+    const p=await browser.newPage({viewport:{width:1280,height:800}});listen(p);
+    if(count===2)await p.context().setOffline(true);
+    const start=new Date('2026-12-12T00:00:00Z');
+    await p.clock.install({time:start});await p.clock.pauseAt(new Date(+start+1000));
+    await p.addInitScript(saved=>{
+      if(!localStorage.getItem('sausage-cats-night-v1'))localStorage.setItem('sausage-cats-night-v1',JSON.stringify(saved));
+      window.bridgeVoices=[];
+      document.addEventListener('playing',event=>{
+        if(event.target.id==='night-dialogue-audio')window.bridgeVoices.push([event.target.src,event.target.duration]);
+      },true);
+    },{district:4,count,ally:'rat',secrets:[1]});
+    await p.goto(count===1?url:pathToFileURL(resolve('dist/index.html')).href);
+    const launch=async()=>{await p.locator('#night-launch').click();await p.locator('#night-resume').click();await p.clock.runFor(34);};
+    const run=ms=>p.clock.runFor(ms);
+    const move=async(ms,...keys)=>{for(const key of keys)await p.keyboard.down(key);await run(ms);for(const key of keys)await p.keyboard.up(key);};
+    const press=async(...keys)=>{for(const key of keys)await p.keyboard.press(key);await run(34);};
+    const save=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-night-v1')));
+    await launch();
+    await p.waitForFunction(count=>window.bridgeVoices.some(([src,duration])=>duration>1&&duration<8&&(count===1?src.endsWith('/bridgeArrival.mp3'):src.startsWith('data:audio/mpeg'))),count,{polling:100});
+    await move(625,'d');await press('g');assert.equal((await save()).bridge.stage,1);
+    if(count===1){await move(310,'d');await p.screenshot({path:'docs/screenshots/night-bridge-choice.png'});}
+    await move(route==='ferry'?315:1250,'d');await press('g');
+    assert.deepEqual((await save()).bridge,{stage:2,route});
+    await p.keyboard.press('Escape');await launch();
+    if(route==='ferry'){
+      await move(400,'d');await run(3150);
+      await p.screenshot({path:'docs/screenshots/night-bridge-ferry.png'});
+      await move(550,'d');
+    }else{
+      await move(95,'ArrowRight');
+      const leap=async(ms,dash=false)=>{
+        await p.keyboard.down('d');await p.keyboard.down('ArrowRight');
+        await press('f','k');
+        if(dash){await run(66);await press('r','i');}
+        await run(ms-(dash?134:34));await p.keyboard.up('d');await p.keyboard.up('ArrowRight');
+      };
+      await leap(792);await run(340);
+      await leap(625);await p.screenshot({path:'docs/screenshots/night-bridge-air.png'});
+      await leap(375,true);await run(695);
+    }
+    assert.deepEqual((await save()).bridge,{stage:3,route});
+    await p.keyboard.press('Escape');await launch();
+    if(count===2)await move(659,'ArrowRight');
+    await move(1550,'d');
+    if(count===2)await p.keyboard.down('l');
+    await p.keyboard.down('t');
+    for(let beat=0;beat<16&&(await save()).bridge.stage===3;beat++){
+      await press('f');await run(497);
+      if(count===2&&beat===0)await p.screenshot({path:'docs/screenshots/night-bridge-signal.png'});
+    }
+    await p.keyboard.up('t');if(count===2)await p.keyboard.up('l');
+    assert.deepEqual((await save()).bridge,{stage:4,route});
+    await p.keyboard.press('Escape');await launch();
+    await move(1040,'d');
+    if(count===2){await press('g');assert.equal((await save()).district,4);await move(1135,'ArrowRight');}
+    await press('g');assert.match(await p.locator('#night-title').innerText(),/Крыши небоскрёбов/);
+    const state=await save();assert.equal(state.district,5);assert.deepEqual(state.secrets,[1]);
+    await p.close();
+  }
+  assert.deepEqual(errors,[]);console.log('Bridge ferry solo and steps co-op, checkpoints, signal fight, rooftop exit and offline voice passed.');
+}
+async function checkDistrictArt(bosses=false){
   const page=await browser.newPage({viewport:{width:1100,height:720}});
   listen(page);await page.goto(url);
   const frames=[];
   for(let index=0;index<9;index++){
-    await page.evaluate(i=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{index:i,count:1,checkpoint:false}})),index);
+    await page.evaluate(({index,bosses})=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,muted:true,run:{index,count:1,checkpoint:bosses,arena:bosses}})),{index,bosses});
     await page.reload();
+    if(bosses)await page.clock.install();
     await page.getByRole('button',{name:'Продолжить'}).click();
+    if(bosses){
+      await page.keyboard.down('d');await page.clock.runFor(index===7?1460:1100);await page.keyboard.up('d');await page.clock.runFor(index===8?4100:index===2?2500:1500);
+      assert.ok((await page.locator('#objective').innerText()).includes(LEVELS[index].boss));
+    }
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    frames.push(await page.evaluate(()=>({title:document.querySelector('#place').textContent,image:document.querySelector('#world').toDataURL()})));
+    const frame=await page.evaluate(()=>({title:document.querySelector('#place').textContent,image:document.querySelector('#world').toDataURL()}));
+    frames.push(bosses?{...frame,title:LEVELS[index].boss}:frame);
   }
   const board=await browser.newPage({viewport:{width:1500,height:1020},deviceScaleFactor:1});
   await board.setContent('<style>*{box-sizing:border-box}body{margin:0;background:#121b26;display:grid;grid-template-columns:repeat(3,1fr);gap:2px;font:600 18px system-ui;color:#eadcc6}figure{margin:0}img{width:100%;height:296px;display:block;object-fit:cover}figcaption{height:42px;padding:8px 14px}</style>');
@@ -511,18 +594,67 @@ async function checkDistrictArt(){
       fig.append(pic,title);document.body.append(fig);
     }
   },frames);
-  await board.screenshot({path:'docs/screenshots/districts-2d.png'});
+  await board.screenshot({path:`docs/screenshots/${bosses?'bosses-2d':'districts-2d'}.png`});
   assert.deepEqual(errors,[]);await page.close();await board.close();
 }
+async function checkBasketball(){
+  const page=await browser.newPage({viewport:{width:1366,height:768}});listen(page);
+  const savedRun={count:1,index:2,checkpoint:true};
+  await page.addInitScript(run=>{if(!localStorage.getItem('sausage-cats-v1'))localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run}));},savedRun);
+  await page.goto(url);await page.clock.install();await page.clock.pauseAt(new Date(Date.now()+1500));
+  await page.getByRole('button',{name:'Арены боссов'}).click();
+  await page.locator('.case-card').filter({hasText:'Кенгуру-баскетболистка'}).getByRole('button',{name:'Играть одному'}).click();
+  const move=async (key,ms)=>{await page.keyboard.down(key);await page.clock.runFor(ms);await page.keyboard.up(key);};
+  const press=async (key,ms=40)=>{await page.keyboard.press(key);await page.clock.runFor(ms);};
+  await move('d',1045);await page.clock.runFor(2800);
+  const objective=page.locator('#objective');
+  for(let round=0;round<3;round++){
+    await press('s',280);assert.match(await objective.innerText(),round===0?/бросок/:round===1?/Прыгните/:/Двойной прыжок/);
+    if(round){await press('w',320);if(round===2)await press('w',200);}
+    if(round===2)await page.screenshot({path:'docs/screenshots/basketball-2d.png'});
+    await press('s',2800);
+  }
+  assert.match(await objective.innerText(),/порталу/);
+  await page.keyboard.press('Escape');await page.getByRole('button',{name:'В главное меню'}).click();
+  await page.getByRole('button',{name:'Скины',exact:true}).click();
+  await page.getByRole('button',{name:/Команда «Искры»/}).click();await page.locator('#close').click();
+  await page.getByRole('button',{name:'Экипировка',exact:true}).click();
+  await page.getByRole('button',{name:/Баскетбольный мяч/}).click();
+  await page.locator('#dialog').evaluate(dialog=>{dialog.scrollTop=0;});
+  await page.screenshot({path:'docs/screenshots/gear-2d.png'});
+  const save=await page.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')));
+  assert.deepEqual(save.run,savedRun);assert.ok(save.unlocked.includes(11));assert.equal(save.skins[0],10);assert.equal(save.gear[0].weapon,'ball');
+  assert.deepEqual(save.bosses,[]);
+  const offline=await browser.newContext({offline:true}),standalone=await offline.newPage();listen(standalone);
+  await standalone.addInitScript(()=>{
+    window.coachPlayback=[];
+    const play=HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play=function(){if(this.src.startsWith('data:audio/mpeg'))this.addEventListener('playing',()=>window.coachPlayback.push(this.src.length),{once:true});return play.call(this);};
+  });
+  await standalone.goto(pathToFileURL(resolve('dist/index.html')).href);await standalone.clock.install();
+  await standalone.getByRole('button',{name:'Арены боссов'}).click();
+  await standalone.locator('.case-card').filter({hasText:'Кенгуру-баскетболистка'}).getByRole('button',{name:'Играть вдвоём'}).click();
+  await standalone.keyboard.down('d');await standalone.clock.runFor(360);await standalone.keyboard.up('d');
+  await standalone.waitForFunction(()=>window.coachPlayback.length>=1);
+  await standalone.getByRole('button',{name:'Повторить голосовую подсказку'}).click();
+  await standalone.waitForFunction(()=>window.coachPlayback.length>=2);
+  await offline.close();await page.close();assert.deepEqual(errors,[]);
+  console.log('Basketball smoke passed: three hoops by keyboard, practice rewards without campaign changes, saved outfit and ball, offline audio with replay in co-op.');
+}
 try{
-  const {page,mobile}=await checkMenus();
-  assert.deepEqual(errors,[]);
-  console.log('Menu version passed: desktop, narrow touch viewport, offline; menu screenshots saved.');
-  if(process.argv.includes('--district-art'))await checkDistrictArt();
-  else if(process.argv.includes('--sewer-only'))await checkSewer();
-  else if(process.argv.includes('--square-only'))await checkSquare();
-  else if(process.argv.includes('--night-only')){await checkNight(page,mobile);await checkSquare();await checkSewer();}
-  else if(!process.argv.includes('--menu-only'))await checkGameplay(page,mobile);
+  if(process.argv.includes('--bridge-only'))await checkBridge();
+  else{
+    const {page,mobile}=await checkMenus();
+    assert.deepEqual(errors,[]);
+    console.log('Menu version passed: desktop, narrow touch viewport, offline; menu screenshots saved.');
+    if(process.argv.includes('--basketball-only'))await checkBasketball();
+    else if(process.argv.includes('--boss-art'))await checkDistrictArt(true);
+    else if(process.argv.includes('--district-art'))await checkDistrictArt();
+    else if(process.argv.includes('--sewer-only'))await checkSewer();
+    else if(process.argv.includes('--square-only'))await checkSquare();
+    else if(process.argv.includes('--night-only')){await checkNight(page,mobile);await checkSquare();await checkSewer();await checkBridge();}
+    else if(!process.argv.includes('--menu-only')){await checkGameplay(page,mobile);await checkBasketball();}
+  }
 }finally{await browser.close();}
 
 

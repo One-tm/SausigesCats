@@ -1,8 +1,8 @@
 import {HUNTS,HUNT_ACTION} from './hunts.js';
 import {caseMarker,RADIO_REPORTS} from './story.js';
 import {BRANCH_DOOR,CIRCUIT_GATE,districtLayout,hazardPhase,secretLayout,sideRoute} from './districts.js';
-import {ARENA_FLAG,ARENA_OFFSET,collect, END, FLOOR, LEVELS,MID_FLAG} from './data.js';
-import {arenaProjectile,arenaStomp,arenaStrike,arenaUse,createArenaFight,createPatrols,startCrownRitual,updateArenaFight,updatePatrols} from './combat.js';
+import {ARENA_FLAG,ARENA_OFFSET,collect,COURT_SKINS,END,FLOOR,GEAR,LEVELS,MID_FLAG} from './data.js';
+import {arenaLanding,arenaProjectile,arenaStomp,arenaStrike,arenaUse,createArenaFight,createPatrols,startCrownRitual,updateArenaFight,updatePatrols} from './combat.js';
 import {verticalLayout,verticalPulse,verticalVault} from './vertical.js';
 
 const near=(point,target,distance)=>Math.abs(point-target)<=distance;
@@ -25,6 +25,10 @@ function ping(game,boss,amount){
   game.shots=game.shots.filter(shot=>shot.friendly);
   if(game.index===8&&boss.phase===1){startCrownRitual(boss);emit(game,'phase','Фаза 2 · Корона пробудилась!');return;}
   boss.dead=true;collect(game.save.bosses,game.index);
+  if(boss.pattern==='basket'){
+    for(const skin of COURT_SKINS)collect(game.save.unlocked,skin);
+    collect(game.save.gearFound,'ball');
+  }
   if(game.index===8){game.save.win=true;collect(game.save.unlocked,9);collect(game.save.levels,game.index);game.complete=true;emit(game,'victory',game.level.hint);}
   else {collect(game.save.evidence,game.index);emit(game,'cleared',game.level.hint);}
 }
@@ -192,9 +196,13 @@ function updatePlayer(game,player,input,delta){
   for(const timer of ['inv','hit','special','dash','mo','shot','lift','land'])player[timer]=Math.max(0,player[timer]-delta);
   if(!player.hp){player.down-=delta;if(player.down<=0)reset(player,spawn?.x??(room?110:game.checkpoint),spawn?.y);return;}
   const direction=Number(!!input.right)-Number(!!input.left);
+  const gear=game.save.gear[player.id];
   if(direction)player.face=direction;
   player.vx=(player.dash>.08?player.face*690:direction*262);
-  if(input.jump&&player.jumps<2){player.vy=player.jumps?-500:-565;player.jumps++;player.grounded=false;player.ride=null;player.dash=Math.min(player.dash,.08);emit(game,'jump');}
+  if(input.jump&&player.jumps<2){
+    if(player.jumps===1&&gear.charm==='comet'&&player.airDash){player.airDash=false;player.dash=0;}
+    player.vy=player.jumps?-500:gear.charm==='spring'?-620:-565;player.jumps++;player.grounded=false;player.ride=null;player.dash=Math.min(player.dash,.08);emit(game,'jump');
+  }
   if(input.dash&&player.dash===0&&!player.airDash){player.airDash=!player.grounded;player.dash=.37;player.vx=player.face*690;emit(game,'dash');burst(game,player.x,player.y-20,'#8cedff');}
   if(input.attack&&player.hit===0){
     player.hit=.32;emit(game,'paw');
@@ -205,14 +213,25 @@ function updatePlayer(game,player,input,delta){
       if(enemy)hitPatrol(game,enemy,1);
     }
   }
-  if(input.special&&player.special===0){player.special=1.12;player.shot=.25;emit(game,'magic');if(!room&&!huntAction(game,player,'special'))game.shots.push({x:player.x+player.face*23,y:player.y-34,vx:player.face*555,vy:0,life:1.08,friendly:true});}
+  if(input.special&&player.special===0){
+    player.special=1.12;player.shot=.25;emit(game,'magic');
+    if(!room&&!huntAction(game,player,'special')){
+      const base={x:player.x+player.face*23,y:player.y-34,vx:player.face*555,vy:0,life:1.08,friendly:true};
+      if(gear.weapon==='disc')game.shots.push({...base,kind:'gearDisc',vx:player.face*490,turn:.40});
+      else if(gear.weapon==='ball')game.shots.push({...base,kind:'gearBall',vx:player.face*420,vy:-135,gravity:850,bounces:2});
+      else {
+        game.shots.push({...base,vx:player.face*(player.id?555:620)});
+        if(player.id)game.shots.push({...base,kind:'starSplit',vy:-230,life:.65});
+      }
+    }
+  }
   if(input.use&&player.mo===0){
     player.mo=.23;emit(game,'meow');
     const friend=game.players.find(other=>other!==player&&near(other.x,player.x,64)&&near(other.y,player.y,78));
     if(friend&&!friend.hp){reset(friend,player.x+player.face*29,player.y);emit(game,'secret','Напарник снова на лапах!');}
     else if(room&&!route&&room.layout.kind!=='vault'&&player.x<169){game.players=room.players;game.room=null;return;}
     else if(room&&touchRoom(game,player,'use')){return;}
-    else if(!room&&arenaUse(game,player,ping)){return;}
+    else if(!room&&arenaUse(game,player,ping)){}
     else if(!room&&game.branch&&!game.free&&near(player.x,BRANCH_DOOR,40)&&near(player.y,FLOOR,38)){
       const {branch}=game;
       if(enterVertical(game))emit(game,'vertical-save',branch.name);
@@ -232,7 +251,7 @@ function updatePlayer(game,player,input,delta){
     else if(!room&&game.count===1&&game.layout.plates.some(pos=>near(player.x,pos,32))&&player.grounded)game.soloPlate=2;
     else if(!room&&!game.free&&near(player.x,caseMarker(game.index),54)&&player.y>FLOOR-100){collect(game.save.evidence,game.index);emit(game,'evidence');}
     else if(!room&&player.x>END-75&&(!boss||boss.dead)&&game.gate&&!game.complete){
-      if(!game.free&&game.index===6&&!game.save.deduced){collect(game.save.evidence,6);emit(game,'deduction');}
+      if(!game.free&&!game.arenaTrial&&game.index===6&&!game.save.deduced){collect(game.save.evidence,6);emit(game,'deduction');}
       else game.exit=true;
       return;
     }
@@ -264,6 +283,7 @@ function updatePlayer(game,player,input,delta){
       if(!wasGrounded&&player.vy>140){player.land=.16;burst(game,player.x,y,'#b3a58a');}
       player.y=y;player.vy=0;player.jumps=0;player.airDash=false;player.grounded=true;player.ride=plank;
       if(plank.crumble&&!game.crumbles.has(plank))game.crumbles.set(plank,game.time);
+      if(!room&&!wasGrounded)arenaLanding(game,player,ping);
       break;
     }
   }
@@ -273,6 +293,9 @@ function updatePlayer(game,player,input,delta){
     if(player.x>hazard.x&&player.x<hazard.x+hazard.w&&player.y>hazard.y-47&&player.y<hazard.y+8&&verticalPulse(hazard,game.time)==='active')damage(game,player);
   }
   if(room){touchRoom(game,player,'touch');return;}
+  for(const [id,item] of Object.entries(GEAR))if(item.level===game.index&&!game.save.gearFound.includes(id)&&near(player.x,item.x,29)&&near(player.y,item.y??FLOOR,37)){
+    collect(game.save.gearFound,id);emit(game,'gear',`Найдено: ${item.name}!`);burst(game,item.x,(item.y??FLOOR)-22,item.color);
+  }
   for(const hazard of game.layout.hazards){if(player.x>=hazard.x&&player.x<=hazard.x+hazard.w&&player.y>FLOOR-(hazard.kind==='train'?56:43)&&hazardPhase(hazard,game.time)==='active')damage(game,player);}
   for(const snack of game.layout.snacks){if(!snack.got&&near(player.x,snack.x,25)&&near(player.y-26,snack.y,29)){snack.got=true;game.snacks++;if(snack.beacon){
       game.beacons++;
@@ -310,6 +333,8 @@ export function step(game,inputs,delta){
     updatePatrols(game,delta,damage);
     for(const shot of game.shots){shot.life-=delta;if(shot.warning>0){shot.warning-=delta;continue;}shot.x+=shot.vx*delta;shot.y+=shot.vy*delta;shot.vy+=(shot.gravity||0)*delta;
       if(shot.friendly){
+        if(shot.turn>0&&(shot.turn-=delta)<=0)shot.vx*=-1;
+        if(shot.kind==='gearBall'&&shot.y>=FLOOR-10){shot.y=FLOOR-10;if(shot.bounces-- >0)shot.vy*=-.75;else {shot.life=0;continue;}}
         const enemy=game.enemies.find(item=>item.hp&&near(shot.x,item.x,23)&&near(shot.y,item.y-15,25));
         if(enemy){hitPatrol(game,enemy,1);shot.life=0;}
         else if(arenaProjectile(game,shot,ping))shot.life=0;

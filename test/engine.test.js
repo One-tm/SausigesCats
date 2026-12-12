@@ -3,7 +3,8 @@ import {caseMarker,endingText,validTheory} from '../src/story.js';
 import {assignPads,mapPad,readPads} from '../src/gamepad.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ARENA_FLAG,defaultSave,END,FLOOR,LEVELS,loadSave,persist,SKINS} from '../src/data.js';
+import {ARENA_FLAG,COURT_SKINS,defaultSave,END,FLOOR,GEAR,LEVELS,loadSave,persist,SKINS} from '../src/data.js';
+import {basketRim} from '../src/combat.js';
 import {createGame,crumbleState,enterVertical,platformY,step} from '../src/engine.js';
 import {VERTICAL_LEVELS} from '../src/vertical.js';
 const delta=1/120;
@@ -195,7 +196,7 @@ test('vertical checkpoints resume a chosen section, preserve the team and reject
 });
 test('free exploration, skin-gated secrets, save round trip',()=>{
   const save=defaultSave();const game=createGame(save,2,8,true);
-  assert.equal(game.boss,null);assert.ok(game.gate);assert.equal(SKINS.length,10);
+  assert.equal(game.boss,null);assert.ok(game.gate);assert.equal(SKINS.length,12);
   save.huntSolved.push(8);at(game.players[1],game.layout.door);step(game,[{},{special:true}],delta);assert.deepEqual(save.huntOpened,[]);
   save.skins[0]=9;run(game,1.15);at(game.players[1],game.layout.door);step(game,[{},{special:true}],delta);step(game,[{},{use:true}],delta);assert.ok(game.room);
   const store=new Map();const storage={setItem:(key,value)=>store.set(key,value),getItem:key=>store.get(key)};
@@ -259,9 +260,68 @@ test('all checkpoint spawn positions are outside hazards',()=>{
 test('museum evidence and a valid deduction are required for the factory exit',()=>{
   const save=defaultSave(),game=createGame(save,1,6,false,true),[cat]=game.players;
   at(cat,caseMarker(6));step(game,[{use:true}],delta);assert.deepEqual(save.evidence,[6]);
+  at(cat,game.boss.props[0].x);run(game,1.4);
+  at(cat,game.boss.props[1].x);step(game,[{jump:true}],delta);run(game,.81);assert.equal(game.boss.hp,3);
+  for(const tile of game.boss.props){
+    at(cat,tile.x);step(game,[{jump:true}],delta);run(game,.81);assert.equal(tile.done,true);
+  }
   at(cat,END);run(game,.3);step(game,[{use:true}],delta);assert.equal(game.exit,false);assert.ok(game.events.some(event=>event.type==='deduction'));
   assert.equal(validTheory(0),false);assert.equal(validTheory(2),false);save.deduced=validTheory(1);
   run(game,.3);step(game,[{use:true}],delta);assert.ok(game.exit);assert.notEqual(endingText('restore'),endingText('dawn'));
+});
+
+for(const count of [1,2])test(`basketball: ${count} players catch, jump and score on three rim heights`,()=>{
+  const save=defaultSave(),game=createGame(save,count,7,false,'arena'),{boss}=game;
+  for(const player of game.players)at(player,3180);
+  const input=(player,action)=>game.players.map(other=>other===player?{[action]:true}:{});
+  run(game,3.8);
+  for(let round=0;round<3;round++){
+    const player=game.players[round%count],press=action=>step(game,input(player,action),delta);
+    assert.ok(boss.ball&&boss.ball.owner==null);
+    press('use');assert.equal(boss.ball.owner,player.id);run(game,.25);
+    if(count===2){
+      const partner=game.players[1-player.id];at(partner,3060);step(game,input(partner,'use'),delta);
+      assert.equal(boss.ball.owner,player.id);at(partner,3180);
+    }
+    if(round){
+      press('use');assert.equal(boss.ball.owner,player.id);run(game,.25);
+      const before=basketRim(boss);press('jump');run(game,.32);
+      if(round===2){assert.notEqual(basketRim(boss).x,before.x);press('jump');run(game,.21);}
+    }
+    press('use');assert.equal(boss.ball.shot.kind,'rim');run(game,2.7);assert.equal(boss.hp,2-round);
+  }
+  assert.ok(boss.dead);assert.deepEqual(save.unlocked.slice(-2),COURT_SKINS);assert.ok(save.gearFound.includes('ball'));assert.deepEqual(save.skins,[0,1]);
+});
+
+test('a paw throw at the basketball boss freezes the moving rim, and losing the carrier serves a new ball',()=>{
+  const game=createGame(defaultSave(),2,7,false,'arena'),{boss}=game,[first,second]=game.players;
+  at(first,3310);at(second,3310);run(game,3.8);
+  boss.hp=1;step(game,[{}, {use:true}],delta);assert.equal(boss.ball.owner,1);
+  step(game,[{}, {attack:true}],delta);run(game,.48);assert.equal(boss.hp,1);const rim=basketRim(boss);run(game,2.2);assert.deepEqual(basketRim(boss),rim);
+  step(game,[{use:true}],delta);assert.equal(boss.ball.owner,0);at(first,2910);run(game,.65);assert.ok(boss.ball&&boss.ball.owner==null);
+  assert.equal(second.hp,5);
+});
+
+test('equipment pickups persist, both default powers differ and the ball hits a patrol',()=>{
+  const save=defaultSave(),game=createGame(save,2),[first,second]=game.players;
+  at(first,GEAR.tie.x);step(game,[],delta);assert.deepEqual(save.gearFound,['tie']);
+  step(game,[{special:true},{special:true}],delta);
+  assert.equal(game.shots.filter(shot=>shot.friendly).length,3);assert.ok(game.shots.some(shot=>shot.kind==='starSplit'&&shot.vy<0));
+  const equipped=createGame(save,1,7),[cat]=equipped.players,[walker]=equipped.enemies;
+  at(cat,GEAR.ball.x);step(equipped,[],delta);assert.ok(save.gearFound.includes('ball'));save.gear[0]={tie:'tie',weapon:'ball',charm:'spring'};
+  at(cat,walker.x-136);walker.kind='sentry';walker.hp=1;step(equipped,[{special:true}],delta);run(equipped,.44);assert.equal(walker.hp,0);
+  step(equipped,[{jump:true}],delta);assert.ok(cat.vy<-590);
+  const storage={setItem(key,value){this.value=value;},getItem(){return this.value;}};persist(storage,save);assert.deepEqual(loadSave(storage).gear,save.gear);
+});
+
+test('equipment has reachable supports, the disc returns and the comet restores a spent dash',()=>{
+  for(const item of Object.values(GEAR))assert.ok(districtLayout(item.level).platforms.some(surface=>surface.x<item.x&&surface.x+surface.w>item.x&&surface.y===(item.y??FLOOR)),item.name);
+  const save=defaultSave();save.gear[0]={weapon:'disc',charm:'comet'};
+  const game=createGame(save),[cat]=game.players;
+  step(game,[{special:true,jump:true}],delta);const disc=game.shots[0];assert.equal(disc.kind,'gearDisc');assert.ok(disc.vx>0);
+  run(game,.17);step(game,[{dash:true}],delta);assert.ok(cat.airDash);run(game,.22);
+  step(game,[{jump:true,dash:true}],delta);assert.ok(cat.airDash&&cat.dash>.3);
+  run(game,.12);assert.ok(disc.vx<0);
 });
 
 test('Xbox standard layout recognizes the left stick, face buttons, Menu and View',()=>{

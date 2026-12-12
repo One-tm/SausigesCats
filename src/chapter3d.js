@@ -1,4 +1,5 @@
 import {PASSAGES,stepPassage} from './passages.js';
+import {BRIDGE,isBridge,newBridge,bridgeSpawn,bridgeHint,bridgePlatforms,bridgeJump,moveBridgeFerry,bridgeHit,stepBridge} from './bridge.js';
 import {SEWER_POINTS,sewerHint,sewerFlow,stepSewer} from './sewer.js';
 import {squareHint,stepSquare} from './square.js';
 import {newMetro,placeOnTrain,metroHint,stepMetro} from './metro.js';
@@ -28,8 +29,10 @@ const expanded=PASSAGES.map((part,i)=>{
     gaps:[[end*.46,end*.46+2.1]],ledges:base.depth?[{x:end*.46+1.05,z:-3,y:0,w:2.3,d:1.6}]:[]};
 });
 const pumpHall={...NIGHT_DISTRICTS[3],length:64,spots:[],exit:{x:61,z:0},ledges:[]};
+const signalBridge={...NIGHT_DISTRICTS[4],...BRIDGE};
 export function nightDistrict(scene){
   if(scene.passage)return expanded[scene.district];
+  if(isBridge(scene))return signalBridge;
   if(!scene.free&&scene.district===3)return pumpHall;
   return scene.district===0&&!scene.free?marketQuay:NIGHT_DISTRICTS[scene.district];
 }
@@ -62,6 +65,10 @@ export function newNight(count=1,checkpoint={}){
   if(arena)players.forEach((cat,i)=>Object.assign(cat,{x:i?47.5:46,z:i?2.8:0}));
   const scene={passage:false,stamps:0,district,players,ally,secrets,ending,free:!!ending,progress:district===2&&ally&&[0,1,2,3,4].includes(checkpoint.squareStage)?checkpoint.squareStage:arena,modal:null,theory:0,message:legacy?'Запись найдена: свет уводили под землю.':'',boss:null,shots:[],bursts:[],time:0,market:{devourer:arena===6?newDevourer():null,dawn:0,leverHeld:false,beam:false,latched:false,cart:NIGHT_MARKET.latch.x},metro:newMetro(district===1&&[1,2].includes(checkpoint.metroStage)?checkpoint.metroStage:0)};
   scene.hydro={clock:0,hp:3,turn:0,targetZ:0,spent:false};
+  if(isBridge(scene)){
+    scene.bridge=newBridge(checkpoint.bridge);
+    if(scene.bridge.stage)players.forEach((cat,index)=>{cat.x=bridgeSpawn(scene.bridge)-index*.45;});
+  }
   if(district===3&&!ending&&Number.isInteger(checkpoint.pumpStage)&&checkpoint.pumpStage>=1&&checkpoint.pumpStage<=6){
     scene.progress=checkpoint.pumpStage;
     const spawn=SEWER_POINTS[Math.min(4,scene.progress-1)];
@@ -81,8 +88,8 @@ export function newNightTrial(count,district){
   return scene;
 }
 
-export function nightCheckpoint(scene){return {...(scene.passage?{passageFor:scene.district,stamps:scene.stamps}:{}),...(scene.district===3&&!scene.free?{pumpStage:scene.progress}:{}),...(scene.district===2&&!scene.free&&scene.ally?{squareStage:scene.progress}:{}),...(scene.district===1&&!scene.free&&scene.metro.stage?{metroStage:scene.metro.stage}:{}),...(scene.district===0&&!scene.free&&scene.progress>=6?{marketStage:scene.progress}:{}),district:scene.ending?8:scene.district,ally:scene.ally,secrets:scene.secrets,ending:scene.ending};}
-export function nightCanExit(scene){if(scene.passage)return scene.stamps===2;return scene.trial?scene.trial.found===scene.trial.route.length:scene.free||(!scene.boss?.hp&&(scene.district===0?scene.progress===7:scene.district===1?scene.metro.stage===2:scene.district===2?scene.progress===4:scene.district===3?scene.progress===6:scene.district!==8&&scene.progress===NIGHT_DISTRICTS[scene.district].spots.length));}
+export function nightCheckpoint(scene){return {...(scene.passage?{passageFor:scene.district,stamps:scene.stamps}:{}),...(isBridge(scene)?{bridge:{stage:scene.bridge.stage,route:scene.bridge.route}}:{}),...(scene.district===3&&!scene.free?{pumpStage:scene.progress}:{}),...(scene.district===2&&!scene.free&&scene.ally?{squareStage:scene.progress}:{}),...(scene.district===1&&!scene.free&&scene.metro.stage?{metroStage:scene.metro.stage}:{}),...(scene.district===0&&!scene.free&&scene.progress>=6?{marketStage:scene.progress}:{}),district:scene.ending?8:scene.district,ally:scene.ally,secrets:scene.secrets,ending:scene.ending};}
+export function nightCanExit(scene){if(scene.passage)return scene.stamps===2;if(isBridge(scene))return scene.bridge.stage===4;return scene.trial?scene.trial.found===scene.trial.route.length:scene.free||(!scene.boss?.hp&&(scene.district===0?scene.progress===7:scene.district===1?scene.metro.stage===2:scene.district===2?scene.progress===4:scene.district===3?scene.progress===6:scene.district!==8&&scene.progress===NIGHT_DISTRICTS[scene.district].spots.length));}
 export function nightSpokenHint(scene){return scene.boss?.hp?scene.boss.tag:nightHint(scene);}
 function nightMarketHint(scene){
   if(scene.progress===0)return NIGHT_STORY[0][0];
@@ -101,6 +108,7 @@ function nightMarketHint(scene){
 }
 export function nightHint(scene){
   if(scene.passage)return scene.stamps===2?'Путь открыт. Соберитесь у арки и нажмите «Действие».':`${PASSAGES[scene.district][1]} · ${scene.stamps}/2. Коснитесь золотой метки. Впереди разрыв настила.`;
+  if(isBridge(scene))return bridgeHint(scene);
   if(scene.district===3&&!scene.free)return sewerHint(scene);
   if(scene.trial)return scene.trial.finished?'Финиш! Попробуйте побить свой рекорд.':nightCanExit(scene)?'Все светлячки собраны! Доберитесь до арки финиша.':'Соберите светлячков на маршруте. Рывок работает и в воздухе.';
   if(scene.boss?.hp){const boss=scene.boss;return `${boss.name} · ${boss.kind==='king'?`Фаза ${boss.phase} из 2 · `:''}${boss.hp} ♥ · ${boss.flash?'Опасная полоса — уклоняйтесь!':boss.open?'Линза открыта — стреляйте!':'Щит закрыт. '+boss.tag}`;}
@@ -133,7 +141,7 @@ export function nightPlatforms(scene){
   const edges=[0,...district.gaps.flat(),district.length];
   const ground=edges.filter((_,index)=>index%2===0).map((from,index)=>{const end=edges[index*2+1];return {x:(from+end)/2,z:0,y:0,w:end-from,d:depth*2};});
   const ledges=district.ledges.filter(ledge=>(!ledge.ally||ledge.ally===scene.ally)&&(scene.free||scene.district!==2||ledge.ally!=='rat'||scene.progress>=3)&&(scene.free||!ledge.after||scene.progress>=ledge.after));
-  return [...ground,...ledges];
+  return [...ground,...(isBridge(scene)?bridgePlatforms(scene.bridge):ledges)];
 }
 
 const nightNear=(player,spot)=>Math.hypot(player.x-spot.x,player.z-spot.z)<1.65&&Math.abs(player.y)<1.3;
@@ -174,6 +182,8 @@ function hitNightBoss(scene,boss,owner){
 }
 export function stepNight(scene,inputs,delta){
   if(scene.modal||scene.trial?.finished)return false;
+  const bridge=isBridge(scene);
+  if(bridge)moveBridgeFerry(scene,delta);
   const district=nightDistrict(scene), platforms=nightPlatforms(scene);
   scene.time+=delta;
   scene.bursts=scene.bursts.filter(burst=>{burst.life-=delta;return burst.life>0;});
@@ -205,17 +215,18 @@ export function stepNight(scene,inputs,delta){
     const wind=!scene.passage&&!scene.free&&scene.district===5&&scene.progress&&player.x>10&&player.x<24&&player.y>0?.85:0;
     const belt=!scene.passage&&!scene.free&&scene.district===7&&scene.ally==='rat'&&scene.progress===1&&player.x>12&&player.x<21&&player.z<-2&&scene.time%8>5?-1.35:0;
     player.x=nightClamp(player.x+((rushing?player.dashX*12.8:horizontal*speed/norm)+wind+belt+streamX)*delta,.35,district.length-.35);
+    if(bridge&&scene.bridge.stage<4)player.x=Math.min(BRIDGE.signal-1.1,player.x);
     if(!scene.passage&&scene.district===1&&!scene.free&&scene.metro.stage)player.x=Math.max(23.35,player.x);
     player.z=district.depth?nightClamp(player.z+((rushing?player.dashZ*12.8:depth*speed/norm)+current)*delta,-district.depth+.35,district.depth-.35):0;
     player.stride=horizontal||depth?player.stride+delta*14:0;player.hurt=Math.max(0,player.hurt-delta);
     if(horizontal)player.face=horizontal;
-    if(input.jump&&player.jumps<2){player.vy=6.7;player.jumps++;}
+    if(input.jump&&player.jumps<2){player.vy=bridgeJump(scene,player);player.jumps++;}
     const before=player.y;
     player.vy-=19*delta;player.y+=player.vy*delta;
     const surface=platforms.reduce((top,{x,z=0,y,w,d=3.4})=>Math.abs(player.x-x)<=w/2&&Math.abs(player.z-z)<=d/2&&y<=before+.025?Math.max(top,y):top,-Infinity);
     player.grounded=player.vy<=0&&player.y<=surface;
     if(player.grounded){player.y=surface;player.vy=0;player.jumps=0;player.airDash=false;}
-    if(player.y<-5){const safe=platforms.findLast(surface=>surface.y===0&&!surface.ally&&surface.x+surface.w/2<player.x);Object.assign(player,{x:safe?safe.x+safe.w/2-.85:2+index*.8,z:0,y:0,vy:0,jumps:0,stride:0,dashTime:0,grounded:true,airDash:false});}
+    if(player.y<-5){const safe=platforms.findLast(surface=>surface.y===0&&!surface.ally&&surface.x+surface.w/2<player.x);Object.assign(player,{x:bridge?bridgeSpawn(scene.bridge)-index*.45:safe?safe.x+safe.w/2-.85:2+index*.8,z:0,y:0,vy:0,jumps:0,stride:0,dashTime:0,grounded:true,airDash:false});}
     if(!scene.free&&scene.district===0&&player.x>30&&player.x<35){
       const moth=marketMoth(scene.time);
       if(!player.hurt&&Math.hypot(player.x-moth.x,player.z-moth.z,player.y+.5-moth.y)<.95){
@@ -239,6 +250,7 @@ export function stepNight(scene,inputs,delta){
   });
   scene.shots=scene.shots.filter(shot=>{
     shot.x+=shot.vx*delta;shot.z+=shot.vz*delta;shot.life-=delta;
+    if(bridge&&shot.life>0&&bridgeHit(scene,shot))return false;
     if(boss?.hp&&shot.y<2.6&&Math.hypot(shot.x-boss.x,shot.z-boss.z)<.64){hitNightBoss(scene,boss,shot.owner);return false;}
     return shot.life>0&&shot.x>0&&shot.x<district.length;
   });
@@ -264,7 +276,8 @@ export function stepNight(scene,inputs,delta){
     }
     return false;
   }
-  if(scene.district===3){if(stepSewer(scene,inputs,delta))return true;}
+  if(bridge){if(stepBridge(scene,inputs,delta))return true;}
+  else if(scene.district===3){if(stepSewer(scene,inputs,delta))return true;}
   else if(scene.district===0){
     const progress=scene.progress;stepNightMarket(scene,inputs,delta,interacts);
     if(scene.progress!==progress)return scene.progress>=6;
@@ -288,7 +301,7 @@ export function stepNight(scene,inputs,delta){
     return false;
   }
   if(nightCanExit(scene)&&scene.players.every(player=>nightNear(player,district.exit))&&interacts(district.exit)){
-    if(PASSAGES[scene.district]){enterPassage(scene);return true;}
+    if(!bridge&&PASSAGES[scene.district]){enterPassage(scene);return true;}
     const square=scene.district===2;
     Object.assign(scene,newNight(scene.players.length,{...nightCheckpoint(scene),district:scene.district+1}));
     if(square)scene.message=scene.ally==='rat'?'Робокрыса передала запись ночной смене. Следы ведут в канализацию: найдите Крокодила.':'Голуби разнесли весть по крышам. Следы ведут в канализацию: найдите Крокодила.';

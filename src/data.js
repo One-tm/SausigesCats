@@ -8,8 +8,21 @@ export const SKINS = [
   ['Кот-волшебник','#d99cff','#994fe1','wizard','Тайник в парке'],['Робокот 3000','#a3bdd2','#54f3ff','robot','Тайник в метро'],
   ['Суперколбасик','#ffac50','#ed5046','hero','Тайник на Таймс-сквер'],['Пират Мурр','#ba804e','#f8cb56','pirate','Тайник на мосту'],
   ['Кот-призрак','#b2faff','#6fdcf0','ghost','Тайник на крышах'],['Динокот','#a6df62','#388e57','dino','Тайник в канализации'],
-  ['Радужный котик','#f9c7fe','#ff7ebe','rainbow','Тайник в музее'],['Тёмный король','#544678','#efd46a','king','Победа в финале']
+  ['Радужный котик','#f9c7fe','#ff7ebe','rainbow','Тайник в музее'],['Тёмный король','#544678','#efd46a','king','Победа в финале'],
+  ['Команда «Искры»','#f6ad64','#eb595c','jersey','Победа на баскетбольной арене'],['Команда «Кометы»','#c5e1ef','#4695dc','jersey','Победа на баскетбольной арене']
 ];
+export const COURT_SKINS=[10,11];
+export const GEAR_SLOTS={hat:'Головной убор',glasses:'Очки',tie:'Галстук',shoes:'Обувь',weapon:'Оружие',charm:'Артефакт'};
+export const GEAR={
+  tie:{slot:'tie',name:'Мятная бабочка',icon:'⋈',color:'#87efd2',level:0,x:188},
+  disc:{slot:'weapon',name:'Диск-бумеранг',icon:'◉',color:'#a7f8e1',level:1,x:190,info:'Возвращается и может задеть врага на обратном пути.'},
+  glasses:{slot:'glasses',name:'Звёздные очки',icon:'∞',color:'#ed9be9',level:2,x:405,y:369},
+  spring:{slot:'charm',name:'Пружина',icon:'⇈',color:'#a4f5ae',level:3,x:726,y:365,info:'Усиливает первый прыжок.'},
+  shoes:{slot:'shoes',name:'Красные кеды',icon:'➜',color:'#ff9d90',level:4,x:831,y:397},
+  hat:{slot:'hat',name:'Лунная шляпа',icon:'☾',color:'#c6a9ff',level:5,x:752,y:337},
+  comet:{slot:'charm',name:'Хвост кометы',icon:'✦',color:'#9fe9ff',level:6,x:660,y:380,info:'После двойного прыжка даёт ещё один рывок в воздухе.'},
+  ball:{slot:'weapon',name:'Баскетбольный мяч',icon:'●',color:'#ff9b55',level:7,x:190,info:'Летит дугой, отскакивает от пола и сбивает врагов.'}
+};
 export const LEVELS = [
   {name:'Центральный парк',tag:'ПРОПАВШИЕ КОЛБАСКИ',sky:'#182c52',haze:'#755475',land:'#254136',trim:'#86c77d',prop:'trees',secret:'Дупло под фонарём',boss:'Енот-повар',pattern:'arc',hint:'В рецепте енота спрятан билет в метро.',skin:2},
   {name:'Метро',tag:'ПОСЛЕДНИЙ ПОЕЗД',sky:'#151e35',haze:'#4c4266',land:'#3d4657',trim:'#efb96e',prop:'rail',secret:'Забытый вагон',boss:'Робокрыса',pattern:'beam',hint:'На чипе крысы записан адрес: Таймс-сквер.',skin:3},
@@ -17,8 +30,8 @@ export const LEVELS = [
   {name:'Канализация',tag:'ПОД УЛИЦАМИ',sky:'#102b38',haze:'#28565a',land:'#254946',trim:'#61e3b7',prop:'pipes',secret:'Пещера за водопадом',boss:'Крокодил',pattern:'wave',hint:'Из воды всплыл ключ с эмблемой моста.',skin:7},
   {name:'Бруклинский мост',tag:'ВЕТЕР НАД РЕКОЙ',sky:'#202e51',haze:'#83687a',land:'#544653',trim:'#ffc775',prop:'bridge',secret:'Будка смотрителя',boss:'Бульдог-строитель',pattern:'slam',hint:'Рабочий чертёж отмечает путь по крышам.',skin:5},
   {name:'Крыши небоскрёбов',tag:'ВЫШЕ ОГНЕЙ',sky:'#162f55',haze:'#625d8b',land:'#384b66',trim:'#96e0ff',prop:'roofs',secret:'Лунный чердак',boss:'Кот-призрак',pattern:'ghost',hint:'След призрака указывает на старый музей.',skin:6},
-  {name:'Музей',tag:'ЗАГАДКА ЭКСПОНАТА',sky:'#27213f',haze:'#76506a',land:'#574356',trim:'#ebc990',prop:'museum',secret:'Зал радужных древностей',skin:8},
-  {name:'Заброшенная фабрика',tag:'СЛЕДЫ КОРОНЫ',sky:'#251f33',haze:'#744a51',land:'#554449',trim:'#f2a36f',prop:'factory',secret:'Обесточенная вентиляция',requires:3},
+  {name:'Музей',tag:'ЗАГАДКА ЭКСПОНАТА',sky:'#27213f',haze:'#76506a',land:'#574356',trim:'#ebc990',prop:'museum',secret:'Зал радужных древностей',skin:8,boss:'Мозаичный страж',pattern:'mosaic',hint:'Мозаика ожила и пропустила котиков к выходу!'},
+  {name:'Заброшенная фабрика',tag:'СЛЕДЫ КОРОНЫ',sky:'#251f33',haze:'#744a51',land:'#554449',trim:'#f2a36f',prop:'factory',secret:'Обесточенная вентиляция',requires:3,boss:'Кенгуру-баскетболистка',pattern:'basket',hint:'Три корзины! Кенгуру открыла проход.'},
   {name:'Логово короля',tag:'ПОСЛЕДНЯЯ ТАЙНА',sky:'#1b1534',haze:'#483164',land:'#47395f',trim:'#c5a0ff',prop:'portal',secret:'Трон за зеркалом',requires:9,boss:'Тёмный король',pattern:'king',hint:'Свет вернулся! Город снова принадлежит котикам.'},
 ];
 export const ACTIONS = ['left','right','jump','use','attack','special','dash'];
@@ -26,7 +39,7 @@ export const KEY_DEFAULTS = [
   {left:'KeyA',right:'KeyD',jump:'KeyW',use:'KeyS',attack:'KeyF',special:'KeyG',dash:'KeyH'},
   {left:'ArrowLeft',right:'ArrowRight',jump:'ArrowUp',use:'ArrowDown',attack:'KeyK',special:'KeyL',dash:'KeyJ'}
 ];
-export function defaultSave(){return {version:1,unlocked:[0,1],skins:[0,1],secrets:[],verticalClues:[],verticalRelics:[],bosses:[],levels:[],evidence:[],huntNotes:[],huntSolved:[],huntOpened:[],deduced:false,ending:null,win:false,run:null,music:.42,sfx:.64,muted:false,keys:KEY_DEFAULTS.map(keys=>({...keys}))};}
+export function defaultSave(){return {version:1,unlocked:[0,1],skins:[0,1],gearFound:[],gear:[{},{}],secrets:[],verticalClues:[],verticalRelics:[],bosses:[],levels:[],evidence:[],huntNotes:[],huntSolved:[],huntOpened:[],deduced:false,ending:null,win:false,run:null,music:.42,sfx:.64,muted:false,keys:KEY_DEFAULTS.map(keys=>({...keys}))};}
 export function loadSave(storage){try{const raw=JSON.parse(storage.getItem('sausage-cats-v1'));return raw?.version===1?{...defaultSave(),...raw}:defaultSave();}catch{return defaultSave();}}
 export function persist(storage,save){try{storage.setItem('sausage-cats-v1',JSON.stringify(save));return true;}catch{return false;}}
 export function collect(list,value){if(!list.includes(value))list.push(value);}

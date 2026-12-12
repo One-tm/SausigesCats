@@ -15,7 +15,7 @@ const costumes=[
  [1304,493,349,334,[1305,825,1325,799,1361,776,1390,734,1408,701,1384,709,1390,682,1378,689,1394,664,1391,637,1401,612,1409,565,1428,530,1448,535,1455,550,1455,524,1446,508,1473,516,1483,525,1496,494,1513,512,1518,528,1531,535,1549,504,1554,531,1553,546,1567,530,1583,528,1594,556,1599,589,1612,611,1613,647,1605,661,1629,686,1616,685,1628,706,1606,703,1628,730,1646,770,1654,812,1633,817,1581,816,1560,813,1474,818,1422,816,1373,823,1336,818]]
 ];
 export function paintCostume(ctx,x,y,height,skin,face=1,movement=0,stride=0){
-  if(!costumeArt.complete||!costumeArt.naturalWidth)return false;
+  if(!costumes[skin]||!costumeArt.complete||!costumeArt.naturalWidth)return false;
   const [left,top,width,tall,path]=costumes[skin], stretch=Math.sin(movement)*.034;
   ctx.save();ctx.translate(x,y);ctx.scale(face*height/tall*(1+stretch),height/tall*(1-stretch));ctx.translate(-left-width*.56,-top-tall);
   const cuff=Math.floor(tall*.82),half=Math.floor(width/2),feet=tall-cuff;

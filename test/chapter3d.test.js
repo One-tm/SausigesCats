@@ -1,8 +1,9 @@
 import {passageMarks} from '../src/passages.js';
+import {BRIDGE,bridgeOpen} from '../src/bridge.js';
 import {nightDistrict} from '../src/chapter3d.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {NIGHT_MARKET,newNight,newNightTrial,nightCheckpoint,nightChoose,nightHint,nightPlatforms,stepNight} from '../src/chapter3d.js';
+import {NIGHT_MARKET,newNight,newNightTrial,nightCanExit,nightCheckpoint,nightChoose,nightHint,nightPlatforms,stepNight} from '../src/chapter3d.js';
 import {NIGHT_CACHES,NIGHT_MYSTERY} from '../src/night-campaign.js';
 
 const delta=1/120;
@@ -162,7 +163,7 @@ test('prologue checkpoints upgrade to sewers without unlocking the finale',()=>{
   assert.equal(scene.district,3);assert.equal(scene.ally,'rat');assert.equal(scene.free,false);
 });
 
-test('sewer current and bridge counterweight are cleared before the roof crossing',()=>{
+test('sewer leads into the new bridge, with old upper-truss checkpoints still playable',()=>{
   const scene=newNight(1,{district:3,ally:'rat'});
   place(scene.players[0],15,0);stepNight(scene,[],.08);assert.ok(scene.players[0].z>0);
   useAt(scene,6,-3);useAt(scene,12,3);useAt(scene,23,-3);
@@ -173,9 +174,9 @@ test('sewer current and bridge counterweight are cleared before the roof crossin
     useAt(scene,turn%2?50:48,turn%2?2.5:-2.5);
   }
   assert.equal(useAt(scene,61),true);assert.equal(scene.district,4);
-  assert.ok(!nightPlatforms(scene).some(platform=>platform.after));
-  useAt(scene,5);useAt(scene,11);assert.ok(nightPlatforms(scene).some(platform=>platform.after));
-  useAt(scene,25);assert.equal(useAt(scene,30),true);finishPassage(scene);assert.equal(scene.district,5);
+  assert.equal(scene.bridge.stage,0);assert.equal(nightCanExit(scene),false);
+  Object.assign(scene,newNight(1,{district:4,ally:'rat',passageFor:4,stamps:1}));
+  assert.equal(scene.stamps,1);finishPassage(scene);assert.equal(scene.district,5);
   useAt(scene,7);place(scene.players[0],9.8,0);
   for(let frame=0;frame<140;frame++)stepNight(scene,[{right:true,jump:[0,34].includes(frame)}],delta);
   assert.ok(scene.players[0].x>=16&&scene.players[0].y>=0);
@@ -183,6 +184,70 @@ test('sewer current and bridge counterweight are cleared before the roof crossin
   for(let frame=0;frame<113;frame++)stepNight(scene,[{right:true,jump:[0,34].includes(frame)}],delta);
   assert.ok(scene.players[0].x>=24&&scene.players[0].y>=0);
   useAt(scene,26);winRival(scene);assert.equal(useAt(scene,32),true);finishPassage(scene);assert.equal(scene.district,6);
+});
+
+test('bridge recovery keeps the route and only starts the encounter after both cats cross',()=>{
+  const scene=newNight(2,{district:4,bridge:{stage:2,route:'air'}}),[first,second]=scene.players;
+  place(first,17,0);first.y=-5.1;first.dashTime=.2;
+  stepNight(scene,[],delta);
+  assert.equal(first.x,BRIDGE.dock);assert.equal(first.dashTime,0);
+  place(first,BRIDGE.landing,0);stepNight(scene,[],delta);
+  assert.equal(scene.bridge.stage,2);
+  place(second,BRIDGE.landing,0);stepNight(scene,[],delta);
+  assert.equal(scene.bridge.stage,3);
+  const invalid=newNight(1,{district:4,bridge:{stage:4,route:'unknown'}});
+  assert.equal(invalid.bridge.stage,0);assert.equal(nightCanExit(invalid),false);
+});
+
+for(const route of ['ferry','air'])for(const count of [1,2])test(`bridge ${route} completes with ${count} players`,()=>{
+  let scene=newNight(count,{district:4,ally:'rat',secrets:[1]});
+  const tick=(frames,moves=()=>Array(count).fill({}))=>{
+    for(let frame=0;frame<frames;frame++)stepNight(scene,moves(frame),delta);
+  };
+  const together=action=>()=>Array(count).fill(action);
+  useAt(scene,BRIDGE.builder);
+  assert.equal(scene.bridge.stage,1);
+  useAt(scene,route==='ferry'?BRIDGE.ferrySwitch:BRIDGE.airSwitch);
+  assert.equal(scene.bridge.route,route);
+  scene=newNight(count,nightCheckpoint(scene));
+  assert.equal(scene.bridge.stage,2);
+  if(route==='ferry'){
+    tick(48,together({right:true}));tick(380);
+    assert.ok(scene.players.every(cat=>cat.x>19&&cat.grounded));
+    tick(66,together({right:true}));
+  }else{
+    if(count===2)tick(11,()=>[{}, {right:true}]);
+    tick(95,frame=>together({right:true,jump:frame===0})());tick(40);
+    assert.ok(scene.players.every(cat=>cat.grounded&&cat.y===.7));
+    tick(75,frame=>together({right:true,jump:frame===0})());
+    assert.ok(scene.players.every(cat=>cat.grounded&&cat.y===1.35));
+    tick(45,frame=>together({right:true,jump:frame===0,dash:frame===12})());tick(83);
+  }
+  assert.equal(scene.bridge.stage,3);
+  scene=newNight(count,nightCheckpoint(scene));
+  assert.equal(scene.players[0].x,BRIDGE.landing);
+  assert.equal(scene.bridge.seals,2);
+  place(scene.players[0],30,0);
+  if(count===2)place(scene.players[1],BRIDGE.brake,0);
+  tick(48,frame=>[{shoot:frame===0}]);assert.equal(scene.bridge.seals,2);
+  tick(96,frame=>[{jump:frame===76}]);assert.equal(scene.players[0].hurt,0);
+  if(count===2){
+    tick(58,()=>[{}, {holdUse:true}]);
+    assert.ok(scene.bridge.clock<2.1&&bridgeOpen(scene.bridge));
+  }else tick(117);
+  tick(40,frame=>[{shoot:frame===0},{holdUse:true}]);assert.equal(scene.bridge.seals,1);
+  tick(40,()=>[{shoot:true}]);assert.equal(scene.bridge.seals,1);
+  while(scene.bridge.spent)tick(1);
+  place(scene.players[0],30,0);
+  tick(260,frame=>[{jump:frame===124}]);
+  tick(40,()=>[{shoot:true}]);
+  assert.equal(scene.bridge.stage,4);assert.ok(nightCanExit(scene));
+  scene=newNight(count,nightCheckpoint(scene));
+  assert.ok(nightCanExit(scene));
+  if(count===2){useAt(scene,BRIDGE.exit.x,0);assert.equal(scene.district,4);}
+  for(const cat of scene.players)place(cat,BRIDGE.exit.x,0);
+  tick(1,()=>[{use:true}]);
+  assert.equal(scene.district,5);assert.equal(scene.ally,'rat');assert.deepEqual(scene.secrets,[1]);
 });
 
 test('museum requires three sources and retries the current question',()=>{

@@ -1,4 +1,5 @@
 import {SEWER_POINTS,DRAINS,pressureLow} from './sewer.js';
+import {BRIDGE,isBridge,bridgeOpen,bridgeWave} from './bridge.js';
 import {passageMarks} from './passages.js';
 import {SQUARE_PADS,SQUARE_FEATHERS,squareScanner} from './square.js';
 import {LIGHT_POOLS,SWITCH_POST} from './market-devourer.js';
@@ -221,15 +222,52 @@ export function makeNightRenderer(canvas){
   function drawNightRival(boss,time){
     const {x,z,kind}=boss, {light,mint,pink,steel,shadow}=nightColors;
     const swing=Math.sin(time*4)*.22;
-    if(kind==='king')character(x,0,z,'king',-1,swing*.14);
-    else if(kind==='kiteguard'){
-      gem(x,1.3+swing,z,2.24,1.64,.94,[.34,.53,.73]);
-      for(let blade=0;blade<4;blade++){const angle=time*3+blade*Math.PI*.5;gem(x+Math.cos(angle)*1.04,1.4+Math.sin(angle)*.92,z+.21,.71,.36,.19,[.94,.56,.26]);}
-    }else{
-      round(x,1.22,z,1.95,1.98,1.57,[.56,.36,.31]);
-      for(const offset of [-.9,.9]){round(x+offset,.63,z,.75,1.28,1.31,steel);box(x+offset,1.79,z,.34,1.04,.35,steel);gem(x+offset,2.37,z,.49,.4,.48,pink);}
+    const iron=[.19,.24,.31],flange=[.52,.38,.28],bronze=[.77,.52,.28],ivory=[.93,.84,.69];
+    round(x,.05,z,2.7,.06,1.9,[.12,.13,.22]);
+    if(kind==='king'){
+      const raised=boss.phase===2?.2:0;
+      round(x,1.07,z-.16,1.58,2.05,.95,[.23,.14,.33]);
+      for(const side of [-1,1]){
+        round(x+side*.37,.23,z+.26,.56,.45,.69,iron);
+        round(x+side*.6,1.32,z+.02,.61,1.01,.53,[.37,.27,.46],side*(.21+swing*.15));
+        round(x+side*.62,1.55,z+.19,.66,.28,.59,flange,side*.25);
+        box(x+side*.54,.76,z+.39,.05,.79,.07,bronze,side*.18);
+      }
+      round(x,2.05+raised,z,1.36,.98,.92,[.35,.31,.4]);
+      for(const side of [-1,1]){
+        gem(x+side*.49,2.56+raised,z+.01,.39,.61,.41,[.35,.31,.4],-side*.3);
+        round(x+side*.25,2.09+raised,z+.43,.33,.15,.13,iron,side*.21);
+        round(x+side*.25,2.08+raised,z+.51,.16,.098,.047,boss.phase===2?pink:ivory,side*.21);
+      }
+      round(x,1.89+raised,z+.4,.67,.34,.44,[.61,.53,.58]);
+      round(x,1.99+raised,z+.67,.21,.128,.09,iron);
+      round(x,2.48+raised,z+.09,1.04,.18,.83,bronze);
+      for(const side of [-1,0,1])gem(x+side*.35,2.63+raised,z+.17,.24,side?.26:.35,.24,light,side*.21);
     }
-    round(x,kind==='king'?1.91:1.35+swing*.3,z+.69,.55,.53,.28,boss.open?mint:light);
+    else if(kind==='kiteguard'){
+      const center=1.4+swing;
+      round(x,center,z,1.47,1.48,1.13,steel);round(x,center,z+.47,1.15,1.13,.37,iron);
+      for(let blade=0;blade<4;blade++){
+        const angle=time*3+blade*Math.PI*.5,dx=Math.cos(angle),dy=Math.sin(angle);
+        box(x+dx*.74,center+dy*.74,z+.55,.84,.11,.14,flange,angle);
+        box(x+dx*1.14,center+dy*1.14,z+.54,.53,.36,.28,steel,angle+.23);
+        box(x+dx*1.31,center+dy*1.31,z+.66,.22,.21,.048,bronze,angle+.23);
+        round(x+dx*.47,center+dy*.47,z+.64,.10,.10,.10,ivory);
+      }
+      round(x,center,z+.68,.64,.65,.31,steel);
+    }else{
+      round(x,1.25,z,1.65,1.54,1.3,flange);
+      round(x,1.38,z+.49,1.33,1.27,.45,steel);round(x,1.38,z+.65,.98,.96,.29,iron);
+      for(const offset of [-.91,.91]){
+        box(x+offset,.37,z,.66,.64,1.37,iron);round(x+offset,.51,z+.27,.49,.47,.97,steel);
+        round(x+offset,1.38,z,.36,1.39,.38,bronze);round(x+offset,1.89+swing,z,.5,.86,.54,steel);
+        round(x+offset,2.29+swing,z,.51,.22,.53,iron);
+        for(const depth of [-.37,.03,.43])box(x+offset,.14,z+depth,.64,.11,.095,steel);
+      }
+      box(x,2.1,z,.62,.48,.65,iron);round(x,2.24,z+.32,.42,.4,.17,ivory);
+      box(x+.08,2.25,z+.42,.18,.033,.08,flange,-.7);
+    }
+    round(x,kind==='king'?1.42:kind==='kiteguard'?1.4+swing:1.37,z+.81,.38,.39,.21,boss.open?mint:light);
     if(boss.mark!==null&&time<boss.markUntil)gem(x,2.65,z,.29,.37,.31,boss.mark===0?mint:pink);
     const bar=2.2*boss.hp/boss.maxHp;box(x,2.96,z,2.35,.15,.37,shadow);box(x-(2.2-bar)/2,2.96,z+.19,bar,.11,.08,boss.open?mint:pink);
     if(boss.flash||(boss.clock>=1.22&&boss.clock<1.38))box(boss.target,.049,boss.targetZ,(boss.phase===1?boss.radius:2.6)*2,.071,3.44,boss.flash?light:pink);
@@ -269,6 +307,11 @@ export function makeNightRenderer(canvas){
     for(const dx of [-.14,.07])box(x+dx,1.65+bob,.82,.17,.33,.12,cream);
     round(x-.05,2.59+bob,.09,1.35,.34,.94,red,-.08);
     box(x-.13,2.48+bob,.49,1.2,.1,.57,shadow,-.08);
+    for(const side of [-1,1]){
+      for(const height of [.89,1.19])round(x+side*.48,height+bob,.57,.091,.092,.057,brass);
+      for(const height of [.83,.96,1.09])box(x+side*.68,height+bob,.42,.21,.037,.083,shadow,side*.2);
+      round(x+side*.73,1.45+bob,.29,.26,.26,.22,brass);
+    }
     gem(x-.06,2.64+bob,.53,.21,.22,.1,light);
     if(m.stage!==1)return;
     if(m.turn%2===0){
@@ -319,6 +362,7 @@ export function makeNightRenderer(canvas){
     for(const rim of [-.6,.6])round(x,1.48+y+rim,z+.72,1.36,.17,.3,[.77,.54,.32]);
     for(const side of [-1,1]){
       for(let i=0;i<3;i++)gem(x+side*(.97+i*.15),2.08+y-i*.21,z-.05,.65,.52,.54,[.36,.18,.4],side*(.38+i*.13));
+      for(let i=0;i<3;i++)round(x+side*(.83+i*.15),2.49+y-i*.17,z+.34,.44,.74,.38,[.33+i*.04,.17,.39+i*.035],side*(.41+i*.14));
     }
     const faceY=2.74+y;
     round(x,faceY,z,2.29,1.38,1.26,plum);
@@ -384,6 +428,10 @@ export function makeNightRenderer(canvas){
     }
     round(x,1.77+bob,z+.73,1.67,.55,1.34,green);
     round(x,1.42+bob-jaw,z+.76,1.63,.29,1.29,belly);
+    for(let row=0;row<3;row++)for(const side of [-1,1]){
+      round(x+side*(.36+row*.12),1.87+bob-row*.028,z+1.18-row*.27,.138,.07,.17,coat);
+      gem(x+side*(.45+row*.12),1.54+bob,z+1.12-row*.25,.105,.15,.12,ivory);
+    }
     for(let j=-2;j<=2;j++)gem(x+j*.27,1.53+bob,z+1.27,.14,.25,.13,ivory);
     round(x,2.46+bob,z,1.31,.32,.93,light);round(x,2.39+bob,z+.42,.36,.34,.23,mint);
     if(attack&&h.clock<2.25){
@@ -419,6 +467,70 @@ export function makeNightRenderer(canvas){
       if(i>=scene.stamps)gem(m.x,1+.1*Math.sin(scene.time*3),m.z,.48,.69,.37,active?light:accent);
     });
   }
+  function drawSignalBridge(scene){
+    const {bridge,time}=scene,{steel,stone,light,mint,shadow,pink}=nightColors;
+    const blue=[.24,.72,.95],gold=[1,.72,.25],ivory=[.94,.83,.65],river=[.13,.3,.43];
+    const color=bridge.route==='air'?gold:blue;
+    const glow=bridge.stage===4?mint:bridgeOpen(bridge)?mint:bridge.clock<.8&&bridge.stage===3?light:pink;
+    box(22,-3.3,0,66,.15,28,river);
+    for(let strip=0;strip<26;strip++){
+      const x=strip*2.35-8,z=(strip*3.4)%19-9;
+      box(x,-3.21,z,1.8+(strip%3)*.65,.025,.11,[.23,.42,.55]);
+    }
+    for(const tower of [1,10,23,39]){
+      box(tower,-.1,-2.2,1.45,7,.82,stone);box(tower,3.35,-2.2,1.64,.25,1.02,steel);
+      gem(tower,3.62,-2.2,.37,.38,.35,bridge.stage===4?mint:light);
+    }
+    for(let x=0;x<44;x+=.82){
+      const cable=1.5+1.6*Math.pow(Math.sin(x*.17+.1),2);
+      box(x,cable,-2.24,.88,.07,.07,bridge.stage===4?mint:steel);
+      if(x<13||x>=21)box(x,cable/2,-2.24,.035,cable,.035,[.41,.4,.45]);
+    }
+    const flashes=reduced.matches?0:.14*Math.sin(time*5);
+    character(BRIDGE.builder,0,-.55,'builder',1,0);
+    if(!bridge.stage)gem(BRIDGE.builder,1.9+flashes,-.27,.28,.4,.26,light);
+    for(const [x,tint,route] of [[BRIDGE.ferrySwitch,blue,'ferry'],[BRIDGE.airSwitch,gold,'air']]){
+      const lit=bridge.stage===1||bridge.route===route;
+      box(x,.42,-.45,.49,.84,.42,steel);box(x,1.1,-.48,1.07,.52,.24,lit?tint:shadow);
+      if(route==='ferry')box(x,1.11,-.33,.63,.1,.04,ivory);
+      else for(let step=0;step<3;step++)box(x+(step-1)*.19,1+step*.1,-.33,.2,.08,.04,ivory);
+      if(bridge.stage===1)gem(x,1.7+flashes,-.4,.24,.34,.23,tint);
+    }
+    if(bridge.stage>=2&&bridge.route==='air'){
+      round(12.2,.07,0,1.52,.14,1.48,gold);
+      for(const path of BRIDGE.air)box(path.x,path.y-.12,1.73,path.w,.12,.08,gold);
+      if(bridge.stage===2)for(let arrow=0;arrow<3;arrow++)gem(12.25,.4+arrow*.36+flashes,.22,.21,.23,.22,gold);
+    }else if(bridge.route==='ferry'){
+      const ferry=nightPlatforms(scene).find(platform=>platform.ferry);
+      round(ferry.x,-.4,0,2.7,.74,2.7,[.19,.43,.69]);
+      box(ferry.x,.04,1.75,2.56,.12,.13,blue);
+      for(const side of [-.99,.99])round(ferry.x+side,.2,1.28,.21,.4,.24,ivory);
+    }
+    if(bridge.stage>=2){
+      box(BRIDGE.landing,.04,0,1.1,.07,2.6,bridge.stage>=3?mint:steel);
+      box(BRIDGE.landing,.64,-.8,.07,1.28,.07,steel);
+      box(BRIDGE.landing+.27,1.16,-.8,.52,.28,.12,bridge.stage>=3?mint:color);
+    }
+    round(BRIDGE.brake,.04,0,1.5,.08,1.5,bridge.braked?mint:steel);
+    box(BRIDGE.brake,.43,-.66,.35,.86,.35,steel);
+    box(BRIDGE.brake,bridge.braked?.8:1,-.66,.74,.18,.24,bridge.braked?mint:blue);
+    const x=BRIDGE.signal;
+    for(const wheel of [-.85,.85])round(x+wheel,.35,0,.68,.67,1.55,shadow);
+    round(x,.85,0,2.68,1.21,1.38,[.64,.36,.19]);
+    round(x-.41,1.37,.06,1.3,1.3,1.18,steel);
+    round(x-.44,1,.69,.68,.68,.3,glow);
+    for(let latch=0;latch<2;latch++)box(x+.22+latch*.38,1.02,.68,.25,.49,.13,latch<bridge.seals?light:mint);
+    if(bridge.stage<4)for(let beam=0;beam<5;beam++)box(x-1.07,.19+beam*.38,0,.075,.09,2.49,glow);
+    if(bridge.stage===3&&bridge.clock<.8)box(x-3.85,.03,0,7.7,.045,2.55,[.66,.3,.2]);
+    const wave=bridgeWave(bridge);
+    if(wave!==null){box(wave,.17,0,.24,.34,2.9,pink);box(wave,.35,0,.13,.06,2.78,ivory);}
+    if(bridge.stage===4){
+      box(38,.07,-.48,7.6,.12,.18,mint);
+      for(const station of [36,38,40])lamp(station,-.9,mint);
+      box(37,1.05,-1.15,1.52,1.2,.23,blue);box(37,1.05,-1.01,1.18,.92,.07,ivory);
+      for(const stroke of [-1,0,1])gem(37+stroke*.16,1.17,-.96,.14,.29,.12,[.73,.42,.19]);
+    }
+  }
   function drawDistrict(scene,viewer){
     const district=nightDistrict(scene), {grass,steel,stone,light,mint,shadow,pink}=nightColors;
     const ground=scene.district===0?[.32,.31,.38]:nightGround[scene.district];
@@ -429,6 +541,7 @@ export function makeNightRenderer(canvas){
     }
     if(scene.passage)drawPassage(scene);
     else if(scene.district===3&&!scene.free)drawDrain(scene);
+    else if(isBridge(scene))drawSignalBridge(scene);
     else if(scene.district===0){
       const brass=[.92,.59,.22], bricks=[.44,.27,.24], cobble=[.58,.44,.31], awning=[.79,.29,.25];
       box(12,-.56,-.1,36,.55,24,[.15,.28,.26]);
