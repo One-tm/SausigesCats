@@ -14,6 +14,8 @@ export const SKINS = [
 export const COURT_SKINS=[10,11];
 export const GEAR_SLOTS={hat:'Головной убор',glasses:'Очки',tie:'Галстук',shoes:'Обувь',weapon:'Оружие',charm:'Артефакт'};
 export const GEAR={
+  punch:{slot:'weapon',name:'Билетный компостер',icon:'▤',color:'#9fe8ff',level:1,cache:true,info:'Прошивает ряд противников одним билетом. Каждый враг получает один удар.'},
+  siphon:{slot:'weapon',name:'Сливочный сифон',icon:'☁',color:'#ffe5ac',level:0,cache:true,info:'Короткая струя сливок останавливает патруль. Ударьте заляпанного врага лапкой.'},
   tie:{slot:'tie',name:'Мятная бабочка',icon:'⋈',color:'#87efd2',level:0,x:188},
   disc:{slot:'weapon',name:'Диск-бумеранг',icon:'◉',color:'#a7f8e1',level:1,x:190,info:'Возвращается и может задеть врага на обратном пути.'},
   glasses:{slot:'glasses',name:'Звёздные очки',icon:'∞',color:'#ed9be9',level:2,x:405,y:369},

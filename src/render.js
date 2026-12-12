@@ -2,7 +2,7 @@ import {paintSurface} from './surfaces.js';
 import {caseMarker} from './story.js';
 import {paintBackdrop,paintCostume} from './art.js';
 import {ARENA_FLAG,COURT_SKINS,END,FLOOR,GEAR,MID_FLAG,SKINS} from './data.js';
-import {BRANCH_DOOR,CIRCUIT_GATE,hazardPhase} from './districts.js';
+import {BRANCH_DOOR,CIRCUIT_GATE,hazardPhase,lidRaised} from './districts.js';
 import {crumbleState,occupied,platformX,platformY} from './engine.js';
 import {verticalPulse} from './vertical.js';
 import {basketRim} from './combat.js';
@@ -89,6 +89,11 @@ function bossDraw(ctx,game){
     hoopDraw(ctx,boss);
   }else if(boss.pattern==='mosaic')mosaicTiles(ctx,boss,game.time);
   paintArenaBoss(ctx,boss,game.time);
+  if(boss.pattern==='arc'&&boss.hp===1){
+    const height=boss.y-(boss.reveal>0?78:109);
+    box(ctx,boss.x-36,height-10,63,22,'#697b87');oval(ctx,boss.x-5,height-10,32,8,'#bcd6d8');
+    label(ctx,boss.reveal>0?'Лапкой!':'↶',boss.x,height-24,'#ffe9a8',16);
+  }
   if(boss.pattern==='basket'&&boss.ball&&boss.ball.owner==null){const ball=boss.ball;orangeBall(ctx,ball.x,ball.y,ball.vx?game.time*8:0);if(!ball.shot)label(ctx,'↓',ball.x,ball.y-17,'#ffe491',19);}
   ctx.restore();if(king&&boss.intro>2){oval(ctx,boss.x-36,boss.y-111,9,5,'#ff88d1');oval(ctx,boss.x+8,boss.y-111,9,5,'#ff88d1');}
   const width=king?220:156,top=king?212:Math.min(304,boss.y-153);
@@ -133,12 +138,24 @@ function patrolDraw(ctx,game,offset,span){
       oval(ctx,-9+stride,9,7,4,'#282337');oval(ctx,9-stride,9,7,4,'#282337');
       oval(ctx,0,0,18,11,'#746276');oval(ctx,-10,-9,7,7,'#ad8b93');oval(ctx,10,-9,7,7,'#ad8b93');oval(ctx,0,1,6,3,'#201e31');
       oval(ctx,-6,-2,2,3,'#ffe3bd');oval(ctx,6,-2,2,3,'#ffe3bd');
+      if(enemy.kind==='courier'){
+        box(ctx,-17,-25,34,10,'#da9a54');stroke(ctx,'#732f30',3,-18,-17,18,-17);
+        const beat=enemy.clock%3.2;
+        if(beat<1)label(ctx,enemy.face<0?'◀ !':'! ▶',0,-32,'#ffe5aa',14);
+        if(beat>=1.32&&beat<2.1)label(ctx,'Где адрес?!',0,-34,'#fff0c5',12);
+      }
     }
+    if(enemy.cream>0){oval(ctx,0,-13,15,7,'#fff1c4');oval(ctx,5,-18,8,6,'#fff9e8');}
     ctx.restore();
   }
 }
 function projectileDraw(ctx,shot){
   const {kind,x,y}=shot;
+  if(kind==='ticket'){
+    box(ctx,x-14,y-7,28,14,'#a5e5f4');stroke(ctx,'#384a67',2,x-7,y-4,x-7,y+4);
+    oval(ctx,x+6,y,3,3,'#334156');return;
+  }
+  if(kind==='cream'){oval(ctx,x,y,15,8,'#ffe4a8');oval(ctx,x-4,y-4,9,7,'#fff9e8');return;}
   if(kind==='gearBall'){orangeBall(ctx,x,y,x*.04);return;}
   if(kind==='gearDisc'){oval(ctx,x,y,17,7,'#adf5dc');oval(ctx,x,y,9,3,'#467e9e');return;}
   if(shot.warning>0){
@@ -481,7 +498,26 @@ function geometry(ctx,game,offset,span,top,height){
       arch(ctx,layout.finish.x,layout.finish.y,ready?'#a1f9c5':'#e5a487','↗');return;
     }
     arch(ctx,87,FLOOR,'#a8d2ed','↩');
-    layout.nodes.forEach((point,index)=>marker(ctx,point,room.progress.includes(index)||room.ready||layout.kind==='plates'&&occupied(game,point.x),accent));
+    layout.nodes.forEach((point,index)=>{
+      if(layout.kind==='scales'){
+        const selected=room.progress.includes(index);
+        const y=point.y-(selected?8:0);
+        box(ctx,point.x-21,y-30,42,26,selected?'#568e92':'#8c674c');
+        stroke(ctx,'#ebd3a6',3,point.x-7,y-31,point.x-7,y-36,point.x+7,y-36,point.x+7,y-31);
+        label(ctx,point.mark,point.x,y-11,'#fff2cb',14);
+        if(selected)label(ctx,'✓',point.x,y-40,'#b4ffe1',15);
+        return;
+      }
+      if(layout.kind!=='kitchen'){marker(ctx,point,room.progress.includes(index)||room.ready||layout.kind==='plates'&&occupied(game,point.x),accent);return;}
+      const done=room.progress.includes(index)||room.ready;
+      const raised=!done&&lidRaised(game.time,index);
+      const lidY=point.y-(raised?43:23);
+      box(ctx,point.x-21,point.y-23,42,18,done?'#5eac99':'#bc794e');
+      oval(ctx,point.x,point.y-5,21,5,done?'#458270':'#925730');
+      if(raised){label(ctx,'♨',point.x,point.y-23,'#fff1cd',19);}
+      oval(ctx,point.x,lidY,24,5,'#f3c08a');oval(ctx,point.x,lidY-5,5,4,'#73504e');
+      label(ctx,done?'✓':raised?'Лапкой!':'…',point.x,lidY-13,'#fff0c6',13);
+    });
     const {x,y}=layout.chest;
     if(room.ready&&!room.got)lightWash(ctx,x,y-23,61,'#ffc571');
     box(ctx,x-23,y-29,46,28,gradient(ctx,x-23,y-29,x+19,y-1,room.got?'#574f66':'#9e633b','#231d36'));
@@ -561,7 +597,7 @@ export function render(ctx,game,width,height){
     ctx.save();ctx.beginPath();ctx.rect(left,top,paneW,paneH);ctx.clip();box(ctx,left,top,paneW,paneH,game.level.sky);ctx.translate(left,top);ctx.scale(scale,scale);ctx.translate(0,dy);scenery(ctx,game,span,offset,-dy,vertical);ctx.translate(-offset,0);
     geometry(ctx,game,offset,span,-dy,vertical);if(!game.room){
       patrolDraw(ctx,game,offset,span);bossDraw(ctx,game);
-      for(const [id,item] of Object.entries(GEAR))if(item.level===game.index&&!game.save.gearFound.includes(id)&&item.x>=offset-30&&item.x<=offset+span+30){
+      for(const [id,item] of Object.entries(GEAR))if(!item.cache&&item.level===game.index&&!game.save.gearFound.includes(id)&&item.x>=offset-30&&item.x<=offset+span+30){
         const y=(item.y??FLOOR)-31+Math.sin(game.time*4)*4;
         oval(ctx,item.x,y,17,17,'#243249');label(ctx,item.icon,item.x,y+6,item.color,19);
       }

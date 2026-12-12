@@ -57,8 +57,8 @@ export function districtLayout(index){
  return {...layout,circuit:circuit.name,springs:circuit.springs||[],relays:[node(2110,FLOOR,'I'),node(2770,FLOOR,'II')],platforms:[...layout.ledges.filter(surface=>surface.x<1500),...circuit.ledges,...arenaLedges,...ground(floor)],key:{x:layout.key[0],y:layout.key[1]},plates:layout.plates||[],switches:layout.switches||[],hazards:[...(layout.hazards||[]),...(circuit.hazards||[])],zones:[...(layout.zones||[]),...(circuit.zones||[])],snacks};
 }
 const rooms=[
- {kind:'climb',name:'Корни фонарного дерева',hint:'Доберитесь до сундука по корням и нажмите «Действие».',ledges:[plank(232,406,144),plank(404,342,142)],chest:[478,342],tint:'#ad744d'},
- {kind:'search',name:'Вагон с запечатанным багажом',hint:'Проверьте три багажных ящика кнопкой «Действие».',nodes:[node(245,FLOOR,'I'),node(419,402,'II'),node(593,FLOOR,'III')],ledges:[plank(350,402,138)],chest:[667,FLOOR],tint:'#6d93b7'},
+ {kind:'kitchen',name:'Корни фонарного дерева',hint:'На корнях кипят две кастрюли. Хлопните лапкой по каждой, когда подпрыгнет крышка.',nodes:[node(288,406,'Ⅰ'),node(470,342,'Ⅱ')],ledges:[plank(232,406,144),plank(404,342,142)],chest:[636,FLOOR],tint:'#ad744d'},
+ {kind:'scales',name:'Вагон с запечатанным багажом',hint:'Лифт берёт ровно 5 кг. Действием ставьте и снимайте багаж.',nodes:[node(245,FLOOR,'1 кг'),node(419,402,'2 кг'),node(593,FLOOR,'4 кг')],weights:[1,2,4],ledges:[plank(350,402,138)],chest:[677,FLOOR],tint:'#6d93b7'},
  {kind:'sequence',name:'Репетиция неоновой вывески',hint:'Шифр: ✦ → ♪ → ☾. Нажимайте «Действие» у знаков.',nodes:[node(262,399,'♪'),node(416,FLOOR,'✦'),node(539,383,'☾')],order:[1,0,2],ledges:[plank(215,399,119),plank(483,383,111)],chest:[665,FLOOR],tint:'#c94cb2'},
  {kind:'collect',name:'Пещера со светлячками',hint:'Соберите трёх светлячков. Тёплый пар поможет подняться.',nodes:[node(287,416,'✶'),node(403,319,'✶'),node(533,395,'✶')],zones:[{x:349,w:91,lift:-535,kind:'steam'}],ledges:[plank(355,346,121),plank(487,420,136)],chest:[675,FLOOR],tint:'#4abca3'},
  {kind:'plates',name:'Будка с противовесом',hint:'Вдвоём встаньте на обе плиты. В одиночку включите любой противовес.',nodes:[node(305,FLOOR,'◆'),node(534,FLOOR,'◆')],ledges:[],chest:[674,FLOOR],tint:'#dda259'},
@@ -68,4 +68,5 @@ const rooms=[
  {kind:'sequence',name:'Зеркальный тронный зал',hint:'Надпись в зеркале: ◇ → ✦ → ☾. Повторите её с конца.',nodes:[node(248,398,'✦'),node(414,350,'◇'),node(562,399,'☾')],order:[2,0,1],ledges:[plank(188,398,131),plank(355,350,127),plank(496,399,125)],chest:[663,FLOOR],tint:'#aa6be7'}
 ];
 export function secretLayout(index){const room=rooms[index];return {...room,nodes:room.nodes||[],zones:room.zones||[],platforms:[...room.ledges,...ground([[0,750]])],chest:{x:room.chest[0],y:room.chest[1]}};}
+export const lidRaised=(time,index)=>(time+index*.9)%2.4>=1.35;
 export function hazardPhase(item,time){if(!item.period)return 'active';const phase=(time+item.offset)%item.period;return phase<item.period*.55?'safe':phase<item.period*.74?'warning':'active';}

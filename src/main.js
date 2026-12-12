@@ -99,7 +99,7 @@ function show(name){
       for(const [id,item] of Object.entries(GEAR))if(item.slot===slot){
         const found=save.gearFound.includes(id),pick=button(`${item.icon} ${item.name}`,()=>equip(id));
         pick.dataset.equip=id;pick.disabled=!found;pick.setAttribute('aria-pressed',save.gear[selectPlayer][slot]===id);choices.append(pick);
-        const hint=found?item.info:`Найдите: ${LEVELS[item.level].name}.`;if(hint)card.append(paragraph(hint));
+        const hint=found?item.info:`Найдите: ${LEVELS[item.level].name}${item.cache?' · в тайнике':''}.`;if(hint)card.append(paragraph(hint));
       }
       card.append(choices);grid.append(card);
     }
@@ -117,6 +117,8 @@ function show(name){
     else{const picks=section('case-grid');hunt.options.forEach((text,index)=>picks.append(button(text,()=>{const wrong=clueFeedback(hunt,index);if(wrong){feedback.textContent=wrong;return;}collect(save.huntSolved,game.index);write();show('riddle');})));body.append(picks);}
   }
   if(name==='relic'){
+    if(game.room?.layout.kind==='scales')body.append(paragraph('Билетный компостер теперь в гардеробе у обоих котиков. Подождите, пока враги выстроятся в ряд, и выпустите один билет на всех.'));
+    if(game.room?.layout.kind==='kitchen')body.append(paragraph('Сливочный сифон теперь в гардеробе у обоих котиков. Заляпайте врага суперсилой и добейте лапкой. Рецепт на баллоне: «Взболтать. На повара не направлять».'));
     const quote=document.createElement('blockquote');quote.textContent=game.hunt.lore;body.append(quote,button('Сохранить в досье',close,'action-button primary'));
   }
   if(name==='evidence'){
@@ -209,7 +211,13 @@ function sync(){
   el('stats').textContent=`${game.players.map(player=>`${game.count===2?`${player.id+1}P `:''}${player.hp} ♥`).join(' · ')}  |  ${game.snacks} 🥓 · ◈ ${game.beacons}/3${game.key?'  ⚿':''}`;
   let objective=game.layout.hint;
   el('coach').hidden=!(boss?.active&&!boss.dead&&!game.room);
-  if(game.room){const room=game.room,task=room.layout;objective=room.got?'Сокровище найдено. Действие у двери слева — выход.':room.ready&&task.kind!=='climb'?'Сундук открыт! Подойдите и нажмите «Действие».':task.hint+(room.progress.length?(' · '+room.progress.length+'/'+task.nodes.length):'');}
+  if(game.room){
+    const room=game.room,task=room.layout;
+    if(room.got)objective='Сокровище найдено. Действие у двери слева — выход.';
+    else if(room.ready)objective='Сундук открыт! Подойдите и нажмите «Действие».';
+    else if(task.kind==='scales')objective=`${task.hint} Вес · ${room.weight||0}/5 кг`;
+    else objective=task.hint+(room.progress.length?(' · '+room.progress.length+'/'+task.nodes.length):'');
+  }
   else if(game.free)objective='Город открыт · ищите записки и следы Хранителя';
   else if(boss?.active&&!boss.dead)objective=`${game.level.boss} · ${game.index===8?`фаза ${boss.phase} · `:''}${arenaHint(boss)}`;
   else if(game.arenaTrial&&!boss.dead)objective='Идите к арене →';

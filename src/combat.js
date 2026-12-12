@@ -3,7 +3,7 @@ import {ARENA_OFFSET,FLOOR} from './data.js';
 const arenaCenter=1840+ARENA_OFFSET;
 const arenaNear=(first,second,range)=>Math.abs(first-second)<range;
 const patrols=[
-  [['walker',490],['flier',1575],['walker',2440]],
+  [['walker',490],['flier',1575],['courier',2440]],
   [['sentry',625],['walker',1065],['sentry',2480]],
   [['flier',680],['sentry',1560],['flier',2450]],
   [['walker',820],['flier',1290],['walker',2415]],
@@ -14,7 +14,7 @@ const patrols=[
   [['flier',740],['walker',1290],['sentry',2440]]
 ];
 export function createPatrols(index){
-  return patrols[index].map(([kind,home])=>({kind,home,x:home,y:kind==='flier'?FLOOR-103:FLOOR,hp:kind==='sentry'?2:1,clock:0,flash:0}));
+  return patrols[index].map(([kind,home])=>({kind,home,x:home,y:kind==='flier'?FLOOR-103:FLOOR,hp:['sentry','courier'].includes(kind)?2:1,clock:0,flash:0}));
 }
 function combatShot(game,kind,x,y,vx,vy,warning=0,gravity=0){
   game.shots.push({kind,x,y,vx,vy,warning,gravity,life:warning+3,friendly:false});
@@ -22,10 +22,18 @@ function combatShot(game,kind,x,y,vx,vy,warning=0,gravity=0){
 export function updatePatrols(game,delta,hurt){
   for(const enemy of game.enemies){
     if(!enemy.hp)continue;
+    if(enemy.cream>0){enemy.cream=Math.max(0,enemy.cream-delta);continue;}
     const target=game.players.find(cat=>cat.hp&&arenaNear(cat.x,enemy.home,370));
     if(!target)continue;
     enemy.clock+=delta;enemy.flash=Math.max(0,enemy.flash-delta);
     if(enemy.kind==='walker')enemy.x=enemy.home+Math.sin(enemy.clock*2)*33;
+    if(enemy.kind==='courier'){
+      const beat=enemy.clock%3.2;
+      if(beat<1)enemy.face=Math.sign(target.x-enemy.home)||1;
+      const distance=beat<1?0:Math.min(1,(beat-1)/.32,(3.2-beat)/1.1);
+      enemy.x=enemy.home+(enemy.face||1)*66*distance;
+      if(beat>=1.32&&beat<2.1)continue;
+    }
     if(enemy.kind==='flier'){
       enemy.x=enemy.home+Math.sin(enemy.clock*2.7)*68;
       enemy.y=FLOOR-60-Math.cos(enemy.clock*3.4)*43;
@@ -60,6 +68,7 @@ export function startCrownRitual(boss){
   boss.props=[3130,3330,3515].map(x=>({kind:'rune',x,y:FLOOR,done:false}));
 }
 export function arenaHint(boss){
+  if(boss.pattern==='arc'&&boss.hp===1)return boss.reveal>0?'Енот застрял в кастрюле! Подбегите и стукните лапкой.':'Отбейте пирожок в крышку, затем атакуйте лапкой!';
   if(boss.pattern==='basket'&&boss.ball?.owner!=null)return boss.hp===3?'«Действие» рядом с корзиной — бросок.':boss.hp===2?'Прыгните и нажмите «Действие».':'Двойной прыжок → «Действие» в воздухе.';
   if(boss.pattern==='mosaic')return `${arenaPatterns.mosaic.hint} · ${boss.max-boss.hp}/${boss.max}`;
   if(boss.pattern==='king'&&boss.phase===2)return `Погасите руны кнопкой «Действие» · ${boss.max-boss.hp}/${boss.max}`;
@@ -117,7 +126,8 @@ function arenaAttack(game,boss,target){
   const {x}=boss;
   if(boss.pattern==='arc'){
     combatShot(game,'pastry',x,FLOOR-30,direction*285,0,.55);
-    combatShot(game,'steam',x,FLOOR-76,direction*198,0,.85);
+    if(boss.hp<3)combatShot(game,'steam',x,FLOOR-16,direction*315,0,1.14);
+    if(boss.hp!==2)combatShot(game,'steam',x,FLOOR-76,direction*198,0,.85);
   }else if(boss.pattern==='beam'){
     for(const side of [-1,1])combatShot(game,'spark',x,FLOOR-21,side*375,0,.54);
     combatShot(game,'magnet',target.x,175,0,500,.86);
@@ -145,6 +155,7 @@ export function updateArenaFight(game,boss,delta,hit,hurt){
   boss.intro=Math.max(0,boss.intro-delta);boss.flash=Math.max(0,boss.flash-delta);
   boss.reveal=Math.max(0,boss.reveal-delta);
   if(boss.intro>0)return;
+  if(boss.pattern==='arc'&&boss.reveal>0)return;
   const cat=game.players.filter(player=>player.hp&&player.x>=2955);
   if(boss.pattern==='basket'){updateBasket(game,boss,cat,delta,hit);return;}
   if(!cat.length&&!boss.charge)return;
@@ -219,7 +230,16 @@ export function arenaLanding(game,player,hit){
   hit(game,boss,1);
 }
 function arenaBodyHit(game,boss,kind,hit){
-  if(boss.pattern==='arc'&&kind==='returnedPie'||boss.pattern==='ghost'&&boss.reveal>0)hit(game,boss,1);
+  if(boss.pattern==='arc'){
+    if(kind==='returnedPie'&&boss.hp===1){
+      boss.reveal=4;
+      game.events.push({type:'notice',text:'«Кто выключил свет в моей кастрюле?!» Скорее бейте лапкой!'});
+    }else if(kind==='returnedPie'||kind==='paw'&&boss.reveal>0){
+      hit(game,boss,1);
+      if(boss.hp===1)game.events.push({type:'notice',text:'Енот надел кастрюлю! Отбейте пирожок, чтобы сбить крышку.'});
+    }
+  }
+  if(boss.pattern==='ghost'&&boss.reveal>0)hit(game,boss,1);
   if(boss.pattern==='king'&&boss.phase===1&&kind!=='returnedPie')hit(game,boss,kind==='paw'?9:15);
 }
 export function arenaProjectile(game,shot,hit){

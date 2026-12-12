@@ -1,4 +1,4 @@
-import {districtLayout,hazardPhase,secretLayout} from '../src/districts.js';
+import {districtLayout,hazardPhase,lidRaised,secretLayout} from '../src/districts.js';
 import {caseMarker,endingText,validTheory} from '../src/story.js';
 import {assignPads,mapPad,readPads} from '../src/gamepad.js';
 import {test} from 'node:test';
@@ -26,7 +26,12 @@ test('the note and correct action reveal the park passage; the chest unlocks the
   game.save.huntSolved.push(0);run(game,.25);at(cat,game.layout.door);step(game,[{use:true}],delta);assert.deepEqual(game.save.huntOpened,[]);
   step(game,[{attack:true}],delta);assert.deepEqual(game.save.huntOpened,[0]);assert.equal(game.room,null);
   run(game,.25);at(cat,game.layout.door);step(game,[{use:true}],delta);assert.ok(game.room);
-  at(game.players[0],478,341);step(game,[{use:true}],delta);assert.deepEqual(game.save.secrets,[0]);assert.ok(game.save.unlocked.includes(2));
+  const {nodes,chest}=game.room.layout;
+  for(const [index,pot] of nodes.entries()){
+    while(!lidRaised(game.time+delta,index)||game.players[0].hit>0)step(game,[],delta);
+    at(game.players[0],pot.x,pot.y);step(game,[{attack:true}],delta);
+  }
+  at(game.players[0],chest.x,chest.y);step(game,[{use:true}],delta);assert.deepEqual(game.save.secrets,[0]);assert.ok(game.save.unlocked.includes(2));
   run(game,.25);at(game.players[0],87);step(game,[{use:true}],delta);assert.equal(game.room,null);assert.equal(game.players[0],cat);
 });
 test('solo action opens the gate; co-op requires distinct players and supports revival',()=>{
@@ -44,6 +49,7 @@ test('co-op boost and checkpoint survive a fall',()=>{
 const arenaCases=[
   [0,'pastry',({game,cat,boss})=>{
     while(!boss.dead){
+      if(boss.reveal>0){at(cat,boss.x-42);cat.hit=0;step(game,[{attack:true}],delta);continue;}
       const pie=game.shots.find(shot=>shot.kind==='pastry'&&shot.warning<=0);
       if(pie){at(cat,pie.x-45);cat.hit=0;step(game,[{attack:true}],delta);}
       else at(cat,boss.x-155);
@@ -315,7 +321,11 @@ test('equipment pickups persist, both default powers differ and the ball hits a 
 });
 
 test('equipment has reachable supports, the disc returns and the comet restores a spent dash',()=>{
-  for(const item of Object.values(GEAR))assert.ok(districtLayout(item.level).platforms.some(surface=>surface.x<item.x&&surface.x+surface.w>item.x&&surface.y===(item.y??FLOOR)),item.name);
+  for(const item of Object.values(GEAR)){
+    const point=item.cache?secretLayout(item.level).chest:item;
+    const layout=item.cache?secretLayout(item.level):districtLayout(item.level);
+    assert.ok(layout.platforms.some(surface=>surface.x<point.x&&surface.x+surface.w>point.x&&surface.y===(point.y??FLOOR)),item.name);
+  }
   const save=defaultSave();save.gear[0]={weapon:'disc',charm:'comet'};
   const game=createGame(save),[cat]=game.players;
   step(game,[{special:true,jump:true}],delta);const disc=game.shots[0];assert.equal(disc.kind,'gearDisc');assert.ok(disc.vx>0);
@@ -391,10 +401,48 @@ for(const [chapter,level] of LEVELS.entries())test(`secret reward is earned: ${l
   const room=game.room,layout=secretLayout(chapter),[explorer]=game.players;
   assert.ok(room);at(explorer,layout.chest.x,layout.chest.y);step(game,[{use:true}],delta);
   if(layout.kind!=='climb')assert.equal(room.got,false);
-  const indices=layout.order||layout.nodes.map((_,index)=>index);
-  for(const index of indices){const point=layout.nodes[index];run(game,.33);at(explorer,point.x,point.y);step(game,[layout.kind==='collect'?{}:layout.kind==='break'?{attack:true}:{use:true}],delta);}
+  const indices=layout.kind==='scales'?[1,2,1,0]:layout.order||layout.nodes.map((_,index)=>index);
+  for(const index of indices){
+    const point=layout.nodes[index];run(game,.33);
+    if(layout.kind==='kitchen'){
+      while(lidRaised(game.time+delta,index))step(game,[],delta);
+      at(explorer,point.x,point.y);step(game,[{attack:true}],delta);assert.ok(!room.progress.includes(index));
+      while(!lidRaised(game.time+delta,index)||explorer.hit>0)step(game,[],delta);
+    }
+    at(explorer,point.x,point.y);step(game,[layout.kind==='collect'?{}:['break','kitchen'].includes(layout.kind)?{attack:true}:{use:true}],delta);
+    if(layout.kind==='scales'&&room.weight===6)assert.equal(room.ready,false);
+  }
   run(game,.33);at(explorer,layout.chest.x,layout.chest.y);step(game,[{use:true}],delta);
   assert.ok(room.got);assert.deepEqual(save.secrets,[chapter]);
+  if(room.reward){assert.ok(save.gearFound.includes(room.reward));assert.equal(save.gear[0].weapon,room.reward);}
+});
+
+test('cream stops a charging courier and a partner can finish it with one paw',()=>{
+  const game=createGame(defaultSave(),2,0,false,true),[first,second]=game.players;
+  const courier=game.enemies.find(enemy=>enemy.kind==='courier');
+  game.save.gear[0].weapon='siphon';
+  at(first,courier.x-60);at(second,courier.x-35);run(game,.13,[{special:true},{}]);
+  assert.ok(courier.cream>1);assert.equal(courier.hp,2);
+  const clock=courier.clock;run(game,.25);assert.equal(clock,courier.clock);
+  step(game,[{},{attack:true}],delta);assert.equal(courier.hp,0);
+});
+
+test('a ticket punches two targets once apiece',()=>{
+  const game=createGame(defaultSave(),1,1),[cat]=game.players;
+  const [first,second]=game.enemies.filter(enemy=>enemy.kind==='sentry');
+  second.x=second.home=first.x+110;at(cat,first.x-64);
+  game.save.gear[0].weapon='punch';step(game,[{special:true}],delta);run(game,.36);
+  assert.deepEqual([first.hp,second.hp],[1,1]);
+});
+
+test('returning to a previously cleared baggage car grants the new weapon once and keeps equipped gear',()=>{
+  const save=defaultSave();save.secrets.push(1);save.gearFound.push('disc');save.gear[0].weapon='disc';
+  const game=createGame(save,1,1,true);
+  const use=x=>{const cat=game.players[0];cat.mo=0;at(cat,x);step(game,[{use:true}],delta);};
+  use(game.layout.door);assert.equal(game.room.got,false);
+  use(245);use(593);use(677);
+  assert.deepEqual(save.gearFound,['disc','punch']);assert.equal(save.gear[0].weapon,'disc');
+  assert.equal(game.snacks,0);use(87);use(game.layout.door);assert.equal(game.room.got,true);
 });
 
 test('bridge cache requires both players to weigh down their own platforms',()=>{

@@ -1,6 +1,6 @@
 import {HUNTS,HUNT_ACTION} from './hunts.js';
 import {caseMarker,RADIO_REPORTS} from './story.js';
-import {BRANCH_DOOR,CIRCUIT_GATE,districtLayout,hazardPhase,secretLayout,sideRoute} from './districts.js';
+import {BRANCH_DOOR,CIRCUIT_GATE,districtLayout,hazardPhase,lidRaised,secretLayout,sideRoute} from './districts.js';
 import {ARENA_FLAG,ARENA_OFFSET,collect,COURT_SKINS,END,FLOOR,GEAR,LEVELS,MID_FLAG} from './data.js';
 import {arenaLanding,arenaProjectile,arenaStomp,arenaStrike,arenaUse,createArenaFight,createPatrols,startCrownRitual,updateArenaFight,updatePatrols} from './combat.js';
 import {verticalLayout,verticalPulse,verticalVault} from './vertical.js';
@@ -39,8 +39,9 @@ function hitPatrol(game,enemy,amount){
 }
 function enterRoom(game){
   if(game.level.requires!==undefined&&!game.save.skins.slice(0,game.count).includes(game.level.requires)){emit(game,'notice',`Нужен особый костюм: ${game.level.requires===3?'Робокот 3000':'Тёмный король'}.`);return;}
-  const layout=secretLayout(game.index),got=game.save.secrets.includes(game.index);
-  game.room={players:game.players,layout,got,ready:got||layout.kind==='climb',progress:[]};game.players=avatars(game.count,110);emit(game,'secret',layout.name);
+  const layout=secretLayout(game.index),reward=Object.keys(GEAR).find(id=>GEAR[id].cache&&GEAR[id].level===game.index);
+  const got=game.save.secrets.includes(game.index)&&(!reward||game.save.gearFound.includes(reward));
+  game.room={players:game.players,layout,reward,got,ready:got||layout.kind==='climb',progress:[]};game.players=avatars(game.count,110);emit(game,'secret',layout.name);
 }
 function huntAction(game,player,action){
   const {hunt,layout,save,index}=game;
@@ -159,10 +160,40 @@ function touchRoom(game,player,action){
   }
   if(action==='use'&&nearNode(player,layout.chest,46)){
     if(!room.ready){emit(game,'notice',layout.hint);return true;}
-    if(!room.got){room.got=true;collect(game.save.secrets,game.index);if(game.level.skin!==undefined)collect(game.save.unlocked,game.level.skin);game.snacks+=15;emit(game,'found',game.level.skin!==undefined?'Тайник открыт · новый скин!':'Тайник открыт · +15 колбасок!');burst(game,layout.chest.x,layout.chest.y-24,'#ffdc75');}
+    if(room.reward&&!room.got){
+      collect(game.save.gearFound,room.reward);
+      if(!game.save.gear[player.id].weapon)game.save.gear[player.id].weapon=room.reward;
+    }
+    if(!room.got){
+      room.got=true;
+      if(!game.save.secrets.includes(game.index))game.snacks+=15;
+      collect(game.save.secrets,game.index);
+      if(game.level.skin!==undefined)collect(game.save.unlocked,game.level.skin);
+      const prize=room.reward?GEAR[room.reward].name:game.level.skin!==undefined?'новый скин':'15 колбасок';
+      emit(game,'found',`Тайник открыт · ${prize}!`);burst(game,layout.chest.x,layout.chest.y-24,'#ffdc75');
+    }
     return true;
   }
   if(room.ready)return false;
+  if(layout.kind==='scales'&&action==='use'){
+    const bag=layout.nodes.findIndex(node=>nearNode(player,node));
+    if(bag<0)return false;
+    if(room.progress.includes(bag))room.progress=room.progress.filter(index=>index!==bag);
+    else room.progress.push(bag);
+    room.weight=room.progress.reduce((sum,index)=>sum+layout.weights[index],0);
+    room.ready=room.weight===5;
+    emit(game,room.ready?'gate':'notice',room.ready?'Ровно пять! Лифт доставил компостер.':room.weight>5?'Перевес! Даже у бутерброда должен быть билет.':`На весах ${room.weight} кг. Нужно пять.`);
+    return true;
+  }
+  if(layout.kind==='kitchen'&&action==='attack'){
+    const pot=layout.nodes.findIndex(node=>nearNode(player,node,48));
+    if(pot<0||room.progress.includes(pot))return false;
+    if(!lidRaised(game.time,pot)){emit(game,'notice','Тук! Картошка просит ещё минутку. Дождитесь пара.');return true;}
+    room.ready=advanceNodes(game,layout,room.progress,pot);
+    burst(game,player.x,player.y-28,'#fff1c4');
+    emit(game,'notice',room.ready?'Обед спасён! Заберите сливочный сифон из сундука.':'Одна готова! Вторая кастрюля уже свистит.');
+    return true;
+  }
   const expected={search:'use',sequence:'use',collect:'touch',break:'attack',plates:'use'}[layout.kind];
   if(expected!==action)return false;
   const index=layout.nodes.findIndex(node=>nearNode(player,node,action==='attack'?60:38));
@@ -210,14 +241,18 @@ function updatePlayer(game,player,input,delta){
     else {
       huntAction(game,player,'attack');arenaStrike(game,player,ping);
       const enemy=game.enemies.find(item=>item.hp&&near(player.x+player.face*23,item.x,55)&&near(player.y,item.y,52));
-      if(enemy)hitPatrol(game,enemy,1);
+      if(enemy)hitPatrol(game,enemy,enemy.cream>0?2:1);
     }
   }
   if(input.special&&player.special===0){
     player.special=1.12;player.shot=.25;emit(game,'magic');
     if(!room&&!huntAction(game,player,'special')){
       const base={x:player.x+player.face*23,y:player.y-34,vx:player.face*555,vy:0,life:1.08,friendly:true};
-      if(gear.weapon==='disc')game.shots.push({...base,kind:'gearDisc',vx:player.face*490,turn:.40});
+      if(gear.weapon==='siphon'){
+        player.special=.65;
+        game.shots.push({...base,kind:'cream',vx:player.face*350,life:.44});
+      }else if(gear.weapon==='punch')game.shots.push({...base,kind:'ticket',vx:player.face*720,life:.85,punched:new Set()});
+      else if(gear.weapon==='disc')game.shots.push({...base,kind:'gearDisc',vx:player.face*490,turn:.40});
       else if(gear.weapon==='ball')game.shots.push({...base,kind:'gearBall',vx:player.face*420,vy:-135,gravity:850,bounces:2});
       else {
         game.shots.push({...base,vx:player.face*(player.id?555:620)});
@@ -293,7 +328,7 @@ function updatePlayer(game,player,input,delta){
     if(player.x>hazard.x&&player.x<hazard.x+hazard.w&&player.y>hazard.y-47&&player.y<hazard.y+8&&verticalPulse(hazard,game.time)==='active')damage(game,player);
   }
   if(room){touchRoom(game,player,'touch');return;}
-  for(const [id,item] of Object.entries(GEAR))if(item.level===game.index&&!game.save.gearFound.includes(id)&&near(player.x,item.x,29)&&near(player.y,item.y??FLOOR,37)){
+  for(const [id,item] of Object.entries(GEAR))if(!item.cache&&item.level===game.index&&!game.save.gearFound.includes(id)&&near(player.x,item.x,29)&&near(player.y,item.y??FLOOR,37)){
     collect(game.save.gearFound,id);emit(game,'gear',`Найдено: ${item.name}!`);burst(game,item.x,(item.y??FLOOR)-22,item.color);
   }
   for(const hazard of game.layout.hazards){if(player.x>=hazard.x&&player.x<=hazard.x+hazard.w&&player.y>FLOOR-(hazard.kind==='train'?56:43)&&hazardPhase(hazard,game.time)==='active')damage(game,player);}
@@ -335,8 +370,13 @@ export function step(game,inputs,delta){
       if(shot.friendly){
         if(shot.turn>0&&(shot.turn-=delta)<=0)shot.vx*=-1;
         if(shot.kind==='gearBall'&&shot.y>=FLOOR-10){shot.y=FLOOR-10;if(shot.bounces-- >0)shot.vy*=-.75;else {shot.life=0;continue;}}
-        const enemy=game.enemies.find(item=>item.hp&&near(shot.x,item.x,23)&&near(shot.y,item.y-15,25));
-        if(enemy){hitPatrol(game,enemy,1);shot.life=0;}
+        const enemy=game.enemies.find(item=>item.hp&&!shot.punched?.has(item)&&near(shot.x,item.x,23)&&near(shot.y,item.y-15,25));
+        if(enemy){
+          if(shot.kind==='cream'){enemy.cream=1.6;burst(game,enemy.x,enemy.y-18,'#fff1c4');}
+          else hitPatrol(game,enemy,1);
+          if(shot.punched)shot.punched.add(enemy);
+          else shot.life=0;
+        }
         else if(arenaProjectile(game,shot,ping))shot.life=0;
       }
       else if(shot.y>FLOOR+12){shot.life=0;}else for(const player of game.players){if(player.hp&&near(shot.x,player.x,shot.kind==='slam'?39:28)&&near(shot.y,player.y-24,34)){damage(game,player);shot.life=0;break;}}}
