@@ -29,10 +29,47 @@ async function checkMenus(){
   await offline.close();
   return {page,mobile};
 }
+async function checkPowers(page){
+  await page.getByRole('button',{name:'Скины',exact:true}).click();
+  await page.locator('.skin').filter({hasText:'Грозовой кот'}).click();
+  await page.getByRole('button',{name:'Игрок 2'}).click();
+  await page.locator('.skin').filter({hasText:'Лунная рысь'}).click();
+  await page.screenshot({path:'docs/screenshots/skins.png'});
+  await page.reload();
+  await page.clock.install();
+  await page.getByRole('button',{name:'Играть вдвоём'}).click();
+  await page.keyboard.down('d');
+  await page.clock.runFor(860);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('g');
+  await page.keyboard.press('l');
+  await page.clock.runFor(145);
+  assert.match(await page.locator('#tips').innerText(),/Громовой разряд.*×3.*Лунный веер/);
+  await page.screenshot({path:'docs/screenshots/powers-2d.png'});
+  await page.keyboard.up('d');
+  await page.reload();
+  await page.locator('#night-launch').click();
+  await page.locator('#night-dress').click();
+  await page.getByRole('button',{name:/Грозовой кот/}).first().click();
+  await page.getByRole('button',{name:/Лунная рысь/}).last().click();
+  await page.screenshot({path:'docs/screenshots/night-wardrobe.png'});
+  await page.reload();
+  await page.locator('#night-launch').click();
+  await page.locator('#night-coop').click();
+  await page.keyboard.down('d');
+  await page.clock.runFor(960);
+  await page.keyboard.press('k');
+  await page.keyboard.down('t');
+  await page.keyboard.down('o');
+  await page.clock.runFor(130);
+  await page.screenshot({path:'docs/screenshots/powers-3d.png'});
+  assert.deepEqual(errors,[]);
+  console.log('Both new heroes selected and played in 2D and 3D.');
+}
 async function checkGameplay(page,mobile){
   await page.clock.install();
   assert.ok(await page.getByRole('button',{name:'Город после приключения'}).isDisabled());
-  await page.getByRole('button',{name:'Скины',exact:true}).click();assert.equal(await page.locator('.skin').count(),12);await page.screenshot({path:'docs/screenshots/skins.png'});
+  await page.getByRole('button',{name:'Скины',exact:true}).click();assert.equal(await page.locator('.skin').count(),14);await page.screenshot({path:'docs/screenshots/skins.png'});
   await page.getByRole('button',{name:'Закрыть'}).click();await page.getByRole('button',{name:'Играть вдвоём'}).click();
   assert.match(await page.locator('#toast').innerText(),/Мой дедушка не вернулся/);
   await page.keyboard.press('i');
@@ -71,6 +108,13 @@ async function checkGameplay(page,mobile){
   await park.screenshot({path:'docs/screenshots/secret-park.png'});
   await park.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:0,checkpoint:true}})));
   await park.reload();await park.getByRole('button',{name:'Продолжить'}).click();await park.clock.runFor(80);
+  await park.keyboard.press('i');
+  await park.getByRole('button',{name:'Ответить по рации'}).click();
+  await park.screenshot({path:'docs/screenshots/episode.png'});
+  await park.keyboard.press('Enter');
+  await park.getByRole('button',{name:'Дальше'}).click();
+  assert.equal(await park.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).decisions[0]),0);
+  await park.clock.runFor(80);
   async function cross(approach,remaining,photo=false){
     await park.keyboard.down('d');await park.clock.runFor(approach);
     await park.keyboard.press('w');await park.clock.runFor(210);
@@ -151,8 +195,50 @@ async function checkGameplay(page,mobile){
   await final.getByRole('button',{name:'Исследовать вдвоём'}).click();await final.getByRole('button',{name:'Карта города'}).click();
   await final.getByRole('button',{name:'Крыши небоскрёбов'}).click();assert.equal(await final.locator('#place').innerText(),'Крыши небоскрёбов');
   await final.reload();assert.ok(await final.getByRole('button',{name:'Город после приключения'}).isEnabled());
+  await final.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,win:true,stations:[4,2,0]})));
+  await final.reload();
+  await final.getByRole('button',{name:'Город после приключения'}).click();
+  await final.getByRole('button',{name:'Собрать общий эфир'}).click();
+  for(const name of ['Центральный парк','Бруклинский мост','Таймс-сквер','Центральный парк']){
+    await final.getByRole('button',{name,exact:true}).click();
+  }
+  assert.equal(await final.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).ending),'chorus');
+  await final.evaluate(()=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,secrets:[0,1,2,3,4,5,6]})));
+  await final.reload();
+  await final.getByRole('button',{name:'Секретки',exact:true}).click();
+  await final.getByRole('button',{name:/Тайная линия/}).click();
+  for(const solution of [[0,5,7],[2,4,11,13],[0,7,10,14,18,21]]){
+    if(solution.length===4)await final.screenshot({path:'docs/screenshots/secret-line.png'});
+    for(const tile of solution)await final.locator('.window-light').nth(tile).click();
+    await final.getByRole('button',{name:'К схемам'}).click();
+  }
+  assert.ok(await final.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).gearFound.includes('dawn')));
   const offline=await browser.newPage();listen(offline);await offline.context().setOffline(true);await offline.goto(pathToFileURL(resolve('dist/index.html')).href);
-  await offline.getByRole('button',{name:'Новая игра'}).click();assert.ok(await offline.locator('#world').isVisible());
+  await offline.evaluate(()=>{
+    const play=HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play=function(){
+      window.storyClip=this;
+      return play.call(this);
+    };
+  });
+  await offline.getByRole('button',{name:'Новая игра'}).click();
+  await offline.waitForFunction(()=>window.storyClip?.src.startsWith('data:audio/mpeg')&&window.storyClip.currentTime>0);
+  assert.ok(await offline.locator('#world').isVisible());
+  for(let index=0;index<9;index++){
+    await offline.evaluate(index=>{
+      const save=JSON.parse(localStorage.getItem('sausage-cats-v1'));
+      save.run={count:2,index,checkpoint:true};
+      localStorage.setItem('sausage-cats-v1',JSON.stringify(save));
+    },index);
+    await offline.reload();
+    await offline.getByRole('button',{name:'Продолжить'}).click();
+    await offline.keyboard.press('i');
+    await offline.getByRole('button',{name:'Ответить по рации'}).click();
+    const choice=index%2;
+    await offline.locator('.plan').nth(choice).click();
+    await offline.getByRole('button',{name:'Дальше'}).click();
+    assert.equal(await offline.evaluate(index=>JSON.parse(localStorage.getItem('sausage-cats-v1')).decisions[index],index),choice);
+  }
   assert.deepEqual(errors,[]);console.log('Browser smoke passed: keyboard co-op, persistence, settings, mobile touch, two simulated Xbox controllers, deduction, final fight and epilogue, city mode, offline; screenshots saved.');
 }
 async function walkPassage(page,count,distance,z1,z2){
@@ -295,6 +381,13 @@ async function checkNight(page,mobile){
     await inspect();await walkPassage(page,count,20,0,0);assert.match(await page.locator('#night-title').innerText(),/Таймс-сквер/);
     await page.keyboard.press('Escape');
   }
+  for(const [district,progress,key] of [[5,2,'wind'],[7,3,'pump']]){
+    await loadNight({district,progress,count:1,ally:'rat',late:{district,progress,fight:1}});
+    await page.clock.runFor(760);
+    await speaking(key);
+    await page.screenshot({path:'docs/screenshots/night-'+key+'.png'});
+    await page.keyboard.press('Escape');
+  }
   await loadNight({district:8,count:1,ally:'rat'});
   await move(['d'],835);await inspect();
   assert.match(await page.locator('#night-hint').innerText(),/Тёмный король.*3 ♥/);
@@ -382,7 +475,10 @@ async function checkNight(page,mobile){
 }
 async function checkSquare(){
   const page=await browser.newPage({viewport:{width:1280,height:800}});listen(page);
-  await page.goto(url);await page.clock.install();
+  // A screenshot during the relay jump must not advance the players.
+  await page.clock.install({time:new Date('2026-12-25T00:00:00Z')});
+  await page.clock.pauseAt(new Date('2026-12-25T00:00:01Z'));
+  await page.goto(url);
   const hold=async(keys,ms)=>{
     for(const key of keys)await page.keyboard.down(key);
     await page.clock.runFor(ms);
@@ -647,7 +743,8 @@ try{
     const {page,mobile}=await checkMenus();
     assert.deepEqual(errors,[]);
     console.log('Menu version passed: desktop, narrow touch viewport, offline; menu screenshots saved.');
-    if(process.argv.includes('--basketball-only'))await checkBasketball();
+    if(process.argv.includes('--powers-only'))await checkPowers(page);
+    else if(process.argv.includes('--basketball-only'))await checkBasketball();
     else if(process.argv.includes('--boss-art'))await checkDistrictArt(true);
     else if(process.argv.includes('--district-art'))await checkDistrictArt();
     else if(process.argv.includes('--sewer-only'))await checkSewer();

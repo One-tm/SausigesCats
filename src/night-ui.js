@@ -1,10 +1,11 @@
+import {LATE_AUDIO} from './story-audio.js';
 import {PASSAGES} from './passages.js';
 import {BRIDGE_LINES,bridgeLine,isBridge} from './bridge.js';
 import {SEWER_LINES,sewerLine} from './sewer.js';
 import {SQUARE_LINES,squareLine} from './square.js';
 import {METRO_LINES,metroLine} from './metro.js';
 import {MARKET_DIALOGUE} from "./market-dialogue.js";
-import {marketLine,NIGHT_DISTRICTS,newNight,newNightTrial,nightCanExit,nightCheckpoint,nightChoose,nightHint,nightSpokenHint,stepNight} from './chapter3d.js';
+import {lateLine,marketLine,NIGHT_DISTRICTS,newNight,newNightTrial,nightCanExit,nightCheckpoint,nightChoose,nightHint,nightSpokenHint,stepNight} from './chapter3d.js';
 import {NIGHT_MYSTERY,NIGHT_CACHES,NIGHT_COSTUMES,NIGHT_TRIALS} from './night-campaign.js';
 import {makeNightRenderer} from './night-render.js';
 import {makeNightVoice} from './night-voice.js';
@@ -29,8 +30,8 @@ export function wireNight(audio){
   cast.id='night-dialogue-audio';cast.preload='auto';shell.append(cast);
   const subtitle=document.createElement('p');subtitle.id='night-subtitle';
   hint.before(subtitle);
-  const lines={...MARKET_DIALOGUE,...METRO_LINES,...SQUARE_LINES,...SEWER_LINES,...BRIDGE_LINES};
-  const lineKey=s=>s.passage?null:bridgeLine(s)||sewerLine(s)||squareLine(s)||metroLine(s)||marketLine(s);
+  const lines={...LATE_AUDIO,...MARKET_DIALOGUE,...METRO_LINES,...SQUARE_LINES,...SEWER_LINES,...BRIDGE_LINES};
+  const lineKey=s=>s.passage?null:lateLine(s)||bridgeLine(s)||sewerLine(s)||squareLine(s)||metroLine(s)||marketLine(s);
   const narrator=makeNightVoice(window.speechSynthesis,window.SpeechSynthesisUtterance);
   const held=new Set(), queued=[new Set(),new Set()], pointers=[new Map(),new Map()];
   let renderer,scene,slots=[null,null],previous=[{},{}],panelId='',rebinding=null;
@@ -96,6 +97,14 @@ export function wireNight(audio){
     find('night-question').textContent=choice==='museum'?museum.question:choice==='ending'?'Что делать с накопленным светом?':'Карта ночного города';
     const entries=choice==='museum'?museum.answers.map((text,index)=>[text,index]):choice==='ending'?[['Вернуть свет городу','restore'],['Отключить насос и дождаться рассвета','dawn']]:NIGHT_DISTRICTS.map((district,index)=>[district.name,index]);
     for(const [text,value] of entries)options.append(actionButton(text,()=>{if(nightChoose(scene,value))store();sync();}));
+    if(choice==='map'&&scene.echoes.length){
+      const progress=document.createElement('p');
+      progress.textContent='Осколки Зари · '+scene.echoes.length+'/12. '+NIGHT_DISTRICTS.slice(5).map((district,i)=>{
+        const count=scene.echoes.filter(id=>Math.floor(id/3)===i).length;
+        return district.name+' '+count+'/3';
+      }).join(' · ');
+      options.append(progress);
+    }
     if(choice==='map'&&scene.secrets.length){
       const notes=document.createElement('details'), summary=document.createElement('summary');summary.textContent=`Записки Хранителя: ${scene.secrets.length} из ${NIGHT_CACHES.length}`;notes.append(summary);
       for(const index of scene.secrets){const note=document.createElement('p');note.textContent=NIGHT_CACHES[index].text;notes.append(note);}
@@ -122,7 +131,13 @@ export function wireNight(audio){
     const marketGoal=[`Открыть ящик · ${actionKeys}`,'Освободите вагонетку','Догоните груз','Осмотрите груз','Расшифруйте билет','Вторая нота',`Пожиратель фонарей · ${scene.market.devourer?.freed??0}/3`,'В метро'];
     const tally=scene.passage?`${PASSAGES[scene.district][1]} · ${scene.stamps}/2`:scene.district===3&&!scene.free?(scene.progress===5?`КРОКОДИЛ · ${scene.hydro.hp}/3   ♥ ${scene.players.map(p=>p.hearts).join(" / ")}`:'НАСОСНАЯ СТАНЦИЯ'):scene.district===2&&!scene.free?(scene.progress===4?'УЛИКА ПОЛУЧЕНА':scene.ally==='rat'?'КАБЕЛЬНАЯ ГАЛЕРЕЯ':scene.ally==='pigeon'?`ВОЗДУШНАЯ ПОЧТА · ${Math.min(3,scene.progress)}/3`:'ДВА МАРШРУТА'):scene.district===1&&!scene.free?(scene.metro.stage===0?`ХВОСТОВОЙ ВАГОН · ${Math.round(Math.abs(scene.metro.rear-scene.players[0].x))} м`:scene.metro.stage===1?`РОБОКРЫСА · ${scene.metro.hp}/3   ♥ ${scene.players.map(p=>p.hearts).join(" / ")}`:"МАРШРУТ ПОЛУЧЕН"):scene.district===0&&!scene.free?`РЫНОК · ${marketGoal[scene.progress]}`:scene.trial?`✦ ${scene.trial.found} / ${scene.trial.route.length}   ·   ${timeText(scene.time)}`:scene.boss?.hp?`♥ ${scene.players.map(player=>player.hearts).join(' / ')}   ·   ЦЕЛЬ ${scene.boss.hp} / ${scene.boss.maxHp}`:`✦ ЗАПИСКИ ${scene.secrets.length} / ${NIGHT_CACHES.length}`;
     const bridgeGoal=isBridge(scene)?['СИГНАЛЬНАЯ МАШИНА','ДВА МАРШРУТА',scene.bridge.route==='ferry'?'ПЕРЕПРАВА · ПАРОМ':'ПЕРЕПРАВА · СТУПЕНИ',`ЗАЩЁЛКИ · ${2-scene.bridge.seals}/2`,'МОСТ ОСВЕЩЁН'][scene.bridge.stage]:tally;
-    if(stats.textContent!==bridgeGoal)stats.textContent=bridgeGoal;
+    let display=bridgeGoal;
+    if(scene.district>=5&&!scene.trial&&!scene.passage){
+      const shards=scene.echoes.filter(id=>5+Math.floor(id/3)===scene.district).length;
+      const shields=scene.players.filter(player=>player.ward).length;
+      display+=' · ◈ '+shards+'/3'+(shields?' · Щит ×'+shields:'');
+    }
+    if(stats.textContent!==display)stats.textContent=display;
     mapButton.hidden=!scene.free||!!scene.trial;showChoices();speak();
   };
   const showMenu=()=>{scene=null;rebinding=null;cast.pause();subtitle.hidden=true;narrator.stop();audio.stopVoice();lastLine='';showChoices();clear();shell.hidden=true;menu.hidden=false;launcher.focus();};
@@ -177,6 +192,11 @@ export function wireNight(audio){
         const portrait=document.createElement('span');portrait.className='night-look-cat';portrait.dataset.style=costume.style;portrait.setAttribute('aria-hidden','true');
         const paint=rgb=>`rgb(${rgb.map(value=>Math.round(value*255)).join(' ')})`;
         portrait.style.setProperty('--coat',paint(costume.coat));portrait.style.setProperty('--trim',paint(costume.trim));
+        if(costume.info){
+          const power=document.createElement('small');
+          power.textContent=costume.info;
+          button.append(power);
+        }
         button.prepend(portrait);button.setAttribute('aria-pressed',String(looks[player]===look));grid.append(button);
       });
       wardrobe.append(section);

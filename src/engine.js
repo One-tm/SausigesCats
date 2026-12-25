@@ -1,23 +1,58 @@
 import {HUNTS,HUNT_ACTION} from './hunts.js';
-import {caseMarker,RADIO_REPORTS} from './story.js';
+import {caseMarker,MORNING,RADIO_REPORTS} from './story.js';
 import {BRANCH_DOOR,CIRCUIT_GATE,districtLayout,hazardPhase,lidRaised,secretLayout,sideRoute} from './districts.js';
-import {ARENA_FLAG,ARENA_OFFSET,collect,COURT_SKINS,END,FLOOR,GEAR,LEVELS,MID_FLAG} from './data.js';
-import {arenaLanding,arenaProjectile,arenaStomp,arenaStrike,arenaUse,createArenaFight,createPatrols,startCrownRitual,updateArenaFight,updatePatrols} from './combat.js';
+import {activeGear,SKINS,ARENA_FLAG,ARENA_OFFSET,collect,COURT_SKINS,END,FLOOR,GEAR,LEVELS,MID_FLAG} from './data.js';
+import {arenaLanding,arenaProjectile,arenaStomp,arenaStrike,arenaUse,counterShot,PAW_TIME,createArenaFight,createPatrols,startCrownRitual,updateArenaFight,updatePatrols} from './combat.js';
 import {verticalLayout,verticalPulse,verticalVault} from './vertical.js';
 
 const near=(point,target,distance)=>Math.abs(point-target)<=distance;
-const avatars=(count,start=82)=>Array.from({length:count},(_,id)=>({id,x:start+id*40,y:FLOOR,vx:0,vy:0,face:1,hp:5,jumps:0,grounded:true,inv:0,hit:0,special:0,dash:0,airDash:false,land:0,stride:0,down:0,mo:0,shot:0,ride:null,lift:0}));
+const avatars=(count,start=82,gear=[])=>Array.from({length:count},(_,id)=>({id,x:start+id*40,y:FLOOR,vx:0,vy:0,face:1,hp:5,sparks:gear[id]?.charm==='dawn'?3:0,jumps:0,grounded:true,inv:0,hit:0,special:0,dash:0,airDash:false,land:0,stride:0,sprint:0,down:0,mo:0,shot:0,ride:null,lift:0}));
 export function createGame(save,count=1,index=0,free=false,checkpoint=false){
   const level=LEVELS[index], layout=districtLayout(index);
   const flag=checkpoint==='arena'?ARENA_FLAG:checkpoint?MID_FLAG:82;
-  return {save,count,index,free,level,layout,players:avatars(count,flag),time:0,hunt:HUNTS[index],checkpoint:flag,gate:!!checkpoint||free||!layout.gate,soloPlate:0,switchProgress:[],relays:new Set(flag===ARENA_FLAG?[0,1]:[]),crumbles:new Map(),branch:sideRoute(index),branchCleared:false,
+  return {save,count,index,free,level,layout,players:avatars(count,flag,save.gear),time:0,hunt:HUNTS[index],checkpoint:flag,gate:!!checkpoint||free||!layout.gate,soloPlate:0,switchProgress:[],relays:new Set(flag===ARENA_FLAG?[0,1]:[]),crumbles:new Map(),branch:sideRoute(index),branchCleared:false,
     boss:!free&&level.boss?createArenaFight(level.pattern):null,enemies:free?[]:createPatrols(index),
     particles:[],shots:[],events:[],room:null,beacons:0,snacks:0,complete:false,exit:false};
 }
+export function choosePlan(game,choice){
+  if(game.free||game.verticalTrial||game.arenaTrial||game.checkpoint<MID_FLAG||
+    game.save.decisions[game.index]!=null||![0,1].includes(choice))return false;
+  game.save.decisions[game.index]=choice;
+  return true;
+}
+function hasPlan(game,choice){
+  return !game.free&&!game.arenaTrial&&!game.verticalTrial&&game.save.decisions[game.index]===choice;
+}
 const emit=(game,type,text)=>game.events.push({type,text});
 function burst(game,x,y,color){for(let index=0;index<9;index++)game.particles.push({x,y,vx:Math.cos(index*2.4)*(50+index*12),vy:Math.sin(index*2.4)*120-45,life:.5+index*.025,color});}
-function reset(player,x,y=FLOOR){Object.assign(player,{x,y,vx:0,vy:0,hp:5,inv:1.6,jumps:0,grounded:true,down:0,ride:null,lift:0,dash:0,airDash:false,land:0});}
-function damage(game,player){if(player.inv>0||player.hp<=0||player.dash>.1)return;player.hp--;player.inv=1.25;player.vy=-270;player.grounded=false;burst(game,player.x,player.y-25,'#ff8b7a');emit(game,'hurt');if(!player.hp){player.down=game.count===1?3:5;emit(game,'notice',game.count>1?'Подойдите и нажмите «Действие», чтобы помочь!':'Возвращаемся к флажку…');}}
+function reset(player,x,y=FLOOR){Object.assign(player,{x,y,vx:0,vy:0,sprint:0,hp:5,inv:1.6,jumps:0,grounded:true,down:0,ride:null,lift:0,dash:0,airDash:false,land:0});}
+function chargeGuard(game,player){
+  if(player.sparks===3)return;
+  player.sparks++;
+  if(player.sparks===3){
+    burst(game,player.x,player.y-30,'#ffdc84');
+    emit(game,'guard','Щит заряжен! Следующий удар поглотит щит.');
+  }
+}
+function parry(game,player,shot){
+  player.special=0;
+  burst(game,shot.x,shot.y,'#72ffec');
+  emit(game,'parry');
+  chargeGuard(game,player);
+}
+function damage(game,player){
+  if(player.inv>0||player.hp<=0||player.dash>.1)return;
+  player.inv=hasPlan(game,0)?2.5:1.25;
+  if(player.sparks===3){
+    player.sparks=0;
+    burst(game,player.x,player.y-25,'#ffdc84');
+    emit(game,'guardBreak');
+    return;
+  }
+  player.hp--;player.vy=-270;player.grounded=false;
+  burst(game,player.x,player.y-25,'#ff8b7a');emit(game,'hurt');
+  if(!player.hp){player.down=game.count===1?3:5;emit(game,'notice',game.count>1?'Подойдите и нажмите «Действие», чтобы помочь!':'Возвращаемся к флажку…');}
+}
 function ping(game,boss,amount){
   if(boss.intro>0||!boss.active||boss.dead)return;
   boss.hp=Math.max(0,boss.hp-amount);boss.flash=.17;burst(game,boss.x,boss.y-58,'#fce29c');emit(game,'hit');
@@ -227,28 +262,52 @@ function updatePlayer(game,player,input,delta){
   for(const timer of ['inv','hit','special','dash','mo','shot','lift','land'])player[timer]=Math.max(0,player[timer]-delta);
   if(!player.hp){player.down-=delta;if(player.down<=0)reset(player,spawn?.x??(room?110:game.checkpoint),spawn?.y);return;}
   const direction=Number(!!input.right)-Number(!!input.left);
-  const gear=game.save.gear[player.id];
+  const gear=activeGear(game.save,player.id);
+  const style=SKINS[game.save.skins[player.id]]?.[3];
+  if(style!=='storm'||!direction||direction!==player.face)player.sprint=0;
+  if(style==='storm'&&direction&&player.grounded){
+    const previous=player.sprint;
+    player.sprint=Math.min(1,previous+delta/.8);
+    if(previous<1&&player.sprint===1){
+      emit(game,'surge');
+      burst(game,player.x,player.y-15,'#ffe565');
+    }
+  }
   if(direction)player.face=direction;
-  player.vx=(player.dash>.08?player.face*690:direction*262);
-  if(input.jump&&player.jumps<2){
+  player.vx=player.dash>.08?player.face*690:direction*(262+78*player.sprint);
+  if(input.jump&&player.jumps<(style==='lynx'?3:2)){
+    if(player.jumps===2){
+      burst(game,player.x,player.y,'#caa3ff');
+      emit(game,'moonLeap');
+    }
     if(player.jumps===1&&gear.charm==='comet'&&player.airDash){player.airDash=false;player.dash=0;}
     player.vy=player.jumps?-500:gear.charm==='spring'?-620:-565;player.jumps++;player.grounded=false;player.ride=null;player.dash=Math.min(player.dash,.08);emit(game,'jump');
   }
   if(input.dash&&player.dash===0&&!player.airDash){player.airDash=!player.grounded;player.dash=.37;player.vx=player.face*690;emit(game,'dash');burst(game,player.x,player.y-20,'#8cedff');}
   if(input.attack&&player.hit===0){
-    player.hit=.32;emit(game,'paw');
+    player.hit=PAW_TIME;emit(game,'paw');
     if(room)touchRoom(game,player,'attack');
     else {
-      huntAction(game,player,'attack');arenaStrike(game,player,ping);
+      huntAction(game,player,'attack');
+      const pie=arenaStrike(game,player,ping);
+      if(pie)parry(game,player,pie);
       const enemy=game.enemies.find(item=>item.hp&&near(player.x+player.face*23,item.x,55)&&near(player.y,item.y,52));
-      if(enemy)hitPatrol(game,enemy,enemy.cream>0?2:1);
+      if(enemy){hitPatrol(game,enemy,enemy.cream>0?2:1);chargeGuard(game,player);}
     }
   }
   if(input.special&&player.special===0){
-    player.special=1.12;player.shot=.25;emit(game,'magic');
+    player.special=1.12;player.shot=.25;
+    emit(game,['bolt','fan'].includes(gear.weapon)?gear.weapon:'magic');
     if(!room&&!huntAction(game,player,'special')){
       const base={x:player.x+player.face*23,y:player.y-34,vx:player.face*555,vy:0,life:1.08,friendly:true};
-      if(gear.weapon==='siphon'){
+      if(gear.weapon==='bolt'){
+        player.special=.49;
+        const bolt={...base,kind:'bolt',vx:player.face*940,life:.74};
+        if(player.sprint===1)bolt.punched=new Set();
+        game.shots.push(bolt);
+      }else if(gear.weapon==='fan'){
+        for(const vy of [-186,0,186])game.shots.push({...base,kind:'fan',vy});
+      }else if(gear.weapon==='siphon'){
         player.special=.65;
         game.shots.push({...base,kind:'cream',vx:player.face*350,life:.44});
       }else if(gear.weapon==='punch')game.shots.push({...base,kind:'ticket',vx:player.face*720,life:.85,punched:new Set()});
@@ -259,6 +318,7 @@ function updatePlayer(game,player,input,delta){
         if(player.id)game.shots.push({...base,kind:'starSplit',vy:-230,life:.65});
       }
     }
+    if(hasPlan(game,1))player.special*=.7;
   }
   if(input.use&&player.mo===0){
     player.mo=.23;emit(game,'meow');
@@ -305,7 +365,7 @@ function updatePlayer(game,player,input,delta){
     const enemy=game.enemies.find(item=>item.hp&&near(player.x,item.x,27)&&oldY<=item.y-28&&player.y>=item.y-28);
     const stomped=arenaStomp(game,player,oldY,ping);
     if(stomped||enemy&&player.vy>0){
-      if(!stomped){player.y=enemy.y-28;hitPatrol(game,enemy,2);}
+      if(!stomped){player.y=enemy.y-28;hitPatrol(game,enemy,2);chargeGuard(game,player);}
       player.vy=-410;player.jumps=0;player.airDash=false;emit(game,'jump');
     }
   }
@@ -336,7 +396,12 @@ function updatePlayer(game,player,input,delta){
       game.beacons++;
       if(game.beacons===3){
         for(const cat of game.players)if(cat.hp>0)cat.hp=Math.min(5,cat.hp+1);
-        emit(game,'broadcast',RADIO_REPORTS[game.index]);
+        if(!game.arenaTrial&&!game.verticalTrial)collect(game.save.stations,game.index);
+        emit(game,'broadcast',(game.free?MORNING:RADIO_REPORTS)[game.index]);
+        if(game.free&&!game.save.mornings.includes(game.index)){
+          game.save.mornings.push(game.index);
+          if(game.save.mornings.length===MORNING.length)emit(game,'morning');
+        }
       }else emit(game,'signal',`Маяк ${game.beacons}/3 · зажгите три, чтобы поймать эфир и восстановить сердце.`);
     }else emit(game,'coin');
     burst(game,snack.x,snack.y,'#ffb079');}}
@@ -367,6 +432,8 @@ export function step(game,inputs,delta){
     }
     updatePatrols(game,delta,damage);
     for(const shot of game.shots){shot.life-=delta;if(shot.warning>0){shot.warning-=delta;continue;}shot.x+=shot.vx*delta;shot.y+=shot.vy*delta;shot.vy+=(shot.gravity||0)*delta;
+      const defender=counterShot(game,shot);
+      if(defender)parry(game,defender,shot);
       if(shot.friendly){
         if(shot.turn>0&&(shot.turn-=delta)<=0)shot.vx*=-1;
         if(shot.kind==='gearBall'&&shot.y>=FLOOR-10){shot.y=FLOOR-10;if(shot.bounces-- >0)shot.vy*=-.75;else {shot.life=0;continue;}}

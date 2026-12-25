@@ -2,6 +2,43 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {GameAudio,musicTrack} from '../src/audio.js';
 
+test('radio calls identify each district after three pulses and story cues use the effects bus',()=>{
+  const audio=new GameAudio({});
+  audio.sfx={};
+  const events=[];
+  audio.note=(pitch,time,duration,volume,wave,bus)=>{
+    assert.equal(bus,audio.sfx);
+    events.push({pitch,time,duration,volume,wave});
+  };
+  audio.noise=(time,duration,volume,cutoff,bus)=>{
+    assert.equal(bus,audio.sfx);
+    events.push({time,duration,volume,cutoff});
+  };
+  audio.transmission(0);
+  audio.play('chorus');
+  assert.equal(events.length,0);
+  audio.ctx={state:'running',currentTime:10};
+  const replies=new Set();
+  for(let index=0;index<9;index++){
+    audio.transmission(index);
+    const pulses=events.filter(event=>event.time<10.54&&event.wave==='sine');
+    assert.deepEqual(pulses.map(event=>event.pitch),Array(3).fill(84-index));
+    const reply=events.filter(event=>event.time>=10.54);
+    assert.ok(reply.length);
+    replies.add(JSON.stringify(reply));
+    events.length=0;
+  }
+  assert.equal(replies.size,9);
+  const cues=new Set();
+  for(const kind of ['shield','haste','chorus']){
+    audio.play(kind);
+    assert.ok(events.length);
+    cues.add(JSON.stringify(events));
+    events.length=0;
+  }
+  assert.equal(cues.size,3);
+});
+
 test('music follows the district, encounter, and ending',()=>{
   assert.equal(musicTrack(null),'menu');
   assert.deepEqual(Array.from({length:9},(_,index)=>musicTrack({index})),

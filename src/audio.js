@@ -58,7 +58,95 @@ export class GameAudio{
     else osc.connect(env);
     env.connect(dest);osc.start(start);osc.stop(start+duration+.02);
   }
-  play(kind){if(!this.ctx||this.ctx.state!=='running'||!effects[kind])return;effects[kind].forEach((note,index)=>this.note(note,this.ctx.currentTime+index*.064,kind==='meow'?.145:.13,.21,kind==='paw'?'triangle':'sine',this.sfx,kind==='meow'?note-4:note));}
+  play(kind){
+    if(this.ctx?.state!=='running')return;
+    const start=this.ctx.currentTime;
+    if(kind==='bolt'||kind==='surge'){
+      this.noise(start,.12,.19,2800,this.sfx);
+      this.note(kind==='bolt'?94:49,start,.22,.21,'triangle',this.sfx,kind==='bolt'?39:84);
+    }else if(kind==='fan'||kind==='moonLeap'){
+      const pitch=kind==='fan'?88:76;
+      for(let i=0;i<3;i++)this.note(pitch+i*3,start+i*.038,.27,.15,'sine',this.sfx,pitch+i*3+5);
+    }else if(kind==='parry'){
+      this.noise(start,.09,.22,3000,this.sfx);
+      for(const pitch of [78,88,97])this.note(pitch,start,.38,.17,'sine',this.sfx,pitch-1,{attack:.004});
+    }else if(kind==='guardBreak'){
+      this.noise(start,.17,.32,1150,this.sfx);
+      this.note(76,start,.32,.26,'triangle',this.sfx,31);
+    }else if(kind==='shield'||kind==='guard'){
+      this.note(62,start,.19,.35,'triangle',this.sfx,36);
+      this.note(79,start+.035,.68,.19,'sine',this.sfx);
+      this.note(79,start+.05,.65,.14,'sine',this.sfx,79,{detune:11});
+    }else if(kind==='haste'){
+      for(const offset of [0,.08,.14]){
+        this.noise(start+offset,.08,.12,3500,this.sfx);
+        this.note(53,start+offset,.19,.18,'triangle',this.sfx,92);
+      }
+    }else if(kind==='chorus'){
+      // The three radio pulses return as spoons tapping cups across the city.
+      for(const delay of [0,.16,.32]){
+        this.noise(start+delay,.04,.18,3900,this.sfx);
+        this.note(84,start+delay,.32,.22,'sine',this.sfx,84,{attack:.003});
+        this.note(98,start+delay,.12,.08,'sine',this.sfx);
+      }
+      for(const pitch of [60,67,76,84]){
+        this.note(pitch,start+.51,2.1,.15,'triangle',this.sfx,pitch,{attack:.22});
+        this.note(pitch,start+.55,2,.12,'sine',this.sfx,pitch,{detune:8,attack:.26});
+      }
+    }else if(effects[kind]){
+      effects[kind].forEach((note,index)=>this.note(note,start+index*.064,kind==='meow'?.145:.13,.21,kind==='paw'?'triangle':'sine',this.sfx,kind==='meow'?note-4:note));
+    }
+  }
+  transmission(index){
+    if(this.ctx?.state!=='running')return;
+    const start=this.ctx.currentTime;
+    this.noise(start,.16,.18,1700,this.sfx);
+    // The same three pulses drift down as the city loses power.
+    for(let i=0;i<3;i++){
+      const time=start+.06+i*.16;
+      this.note(84-index,time,.105,.25,'sine',this.sfx,83-index);
+      this.note(84-index,time+.08,.12,.065,'triangle',this.sfx);
+    }
+    // A short sound from the caller's surroundings follows the radio signal.
+    const answer=start+.54;
+    switch(index){
+      case 0: // A spoon striking a cup
+        this.note(89,answer,.48,.19,'sine',this.sfx,89,{attack:.003});
+        this.note(104,answer,.12,.07,'sine',this.sfx);
+        break;
+      case 1: // Train wheels crossing rail joints
+        for(const offset of [0,.08,.35,.43]){
+          this.noise(answer+offset,.09,.14,1100,this.sfx);
+          this.note(48,answer+offset,.14,.24,'triangle',this.sfx,31);
+        }
+        break;
+      case 2: // Screens losing sync
+        for(let i=0;i<6;i++)this.note(78-i*5,answer+i*.045,.05,.08,'square',this.sfx,75-i*5);
+        this.noise(answer+.25,.18,.21,2500,this.sfx);
+        break;
+      case 3: // Water drops with a tunnel echo
+        for(const offset of [0,.21,.42])this.note(58,answer+offset,.14,.29/(1+offset*7),'sine',this.sfx,88);
+        break;
+      case 4: // A cable ringing in the wind
+        this.note(46,answer,1.12,.19,'triangle',this.sfx,44,{attack:.11});
+        this.note(65,answer,.89,.13,'sine',this.sfx,63,{attack:.08});
+        break;
+      case 5: // A ghostly swell
+        for(const detune of [-13,13])this.note(68,answer,.98,.13,'sine',this.sfx,80,{detune,attack:.41});
+        break;
+      case 6: // The archive projector clicking into gear
+        for(let i=0;i<6;i++)this.noise(answer+i*.085,.035,i%2?.09:.18,1700,this.sfx);
+        break;
+      case 7: // A bouncing basketball
+        for(const offset of [0,.32,.52,.65])this.note(53,answer+offset,.14,.38-offset*.3,'sine',this.sfx,29,{attack:.004});
+        break;
+      case 8: // The clock stops mid-tick
+        this.noise(answer,.05,.24,3100,this.sfx);
+        this.note(70,answer,.09,.18,'triangle',this.sfx,54);
+        this.note(44,answer+.5,1.1,.32,'triangle',this.sfx,22);
+        break;
+    }
+  }
   stopVoice(){
     if(!this.voiceGain)return;
     const bus=this.voiceGain;
@@ -70,8 +158,9 @@ export class GameAudio{
     if(!text||!this.ctx||this.ctx.state!=='running')return false;
     this.stopVoice();
     const raccoon=text.startsWith('Енот:'), quick=text.startsWith('Шустрик:');
-    const base=raccoon?144:quick?285:230;
-    const phrase=raccoon?[[0,.23,.94],[.30,.46,.86]]:quick?[[0,.12,1],[.16,.14,1.18],[.36,.26,1.07]]:[[0,.26,1],[.32,.33,1.12]];
+    const keeper=text.startsWith('Хранитель:');
+    const base=keeper?103:text.startsWith('Мая:')?345:raccoon?144:quick?285:230;
+    const phrase=keeper?[[0,.38,.95],[.42,.44,.72]]:raccoon?[[0,.23,.94],[.30,.46,.86]]:quick?[[0,.12,1],[.16,.14,1.18],[.36,.26,1.07]]:[[0,.26,1],[.32,.33,1.12]];
     const bus=this.ctx.createGain();bus.connect(this.sfx);this.voiceGain=bus;
     for(const [offset,length,accent] of phrase){
       const t=this.ctx.currentTime+.012+offset;

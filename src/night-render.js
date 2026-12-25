@@ -3,14 +3,18 @@ import {BRIDGE,isBridge,bridgeOpen,bridgeWave} from './bridge.js';
 import {passageMarks} from './passages.js';
 import {SQUARE_PADS,SQUARE_FEATHERS,squareScanner} from './square.js';
 import {LIGHT_POOLS,SWITCH_POST} from './market-devourer.js';
-import {NIGHT_DISTRICTS,NIGHT_MARKET,marketMoth,nightDistrict,nightCanExit,nightPlatforms} from './chapter3d.js';
+import {NIGHT_DISTRICTS,NIGHT_MARKET,nightEchoes,nightThreats,marketMoth,nightDistrict,nightCanExit,nightPlatforms} from './chapter3d.js';
 import {NIGHT_CACHES,NIGHT_COSTUMES} from './night-campaign.js';
 
 const nightVertex=`#version 300 es
 layout(location=0) in vec3 point;
 layout(location=1) in vec3 normal;
-uniform vec3 origin, size, eye, cameraRight, cameraUp, forward, tint, atmosphere;
-uniform float aspect, lens, roll;
+layout(location=2) in vec3 origin;
+layout(location=3) in vec3 size;
+layout(location=4) in vec3 tint;
+layout(location=5) in float roll;
+uniform vec3 eye, cameraRight, cameraUp, forward, atmosphere;
+uniform float aspect, lens;
 uniform bool skyPass;
 out vec3 lit;
 out vec3 worldPoint;
@@ -31,17 +35,21 @@ void main(){
   float key=max(0.,dot(surface,normalize(vec3(-.45,.78,.51))));
   float rim=max(0.,dot(surface,normalize(vec3(.55,.38,-.75))));
   float sheen=pow(max(0.,dot(surface,normalize(normalize(-ray)+vec3(-.25,.78,.42)))),22.);
-  vec3 color=tint*(.43+.58*key)+vec3(.05,.13,.22)*rim+tint*.29*sheen;
+  float edge=1.-abs(dot(normalize(-ray),surface));
+  float luminous=smoothstep(.89,1.,max(tint.r,max(tint.g,tint.b)));
+  vec3 color=tint*(.49+.56*key)+vec3(.09,.19,.36)*rim+tint*.32*sheen;
+  color+=vec3(.22,.27,.34)*edge*edge*max(surface.y,0.);
+  color+=tint*luminous*.22;
   lit=mix(color,atmosphere,smoothstep(12.,37.,depth)*.82);
 }`;
 const nightFragment=`#version 300 es
-precision mediump float;
+precision highp float;
 in vec3 lit;
 in vec3 worldPoint;
 in vec2 screenPoint;
 uniform bool skyPass;
 uniform vec3 zenith, horizon;
-uniform float scroll, clock, haze, marketLight;
+uniform float scroll, clock, haze, areaRatio, district;
 out vec4 pixel;
 float fleck(vec2 at){return fract(sin(dot(at,vec2(41.7,289.1)))*1573.143);}
 void main(){
@@ -54,7 +62,10 @@ void main(){
     base=mix(base,zenith*.64,(1.-smoothstep(ridge2-.012,ridge2+.024,uv.y))*.53);
     vec2 speck=vec2(uv.x+scroll*.016,uv.y)*vec2(116.,64.);
     float star=step(.987,fleck(floor(speck)))*(1.-smoothstep(.05,.29,length(fract(speck)-.5)));
-    float orb=1.-smoothstep(.05,.054,length((uv-vec2(.75,.79))*vec2(1.25,1.)));
+    float distanceToMoon=length((uv-vec2(.75,.79))*vec2(areaRatio,1.));
+    float orb=1.-smoothstep(.052,.055,distanceToMoon);
+    base+=vec3(.47,.26,.14)*exp(-distanceToMoon*9.)*haze;
+    star*=.85+.35*sin(clock*1.6+floor(speck.x)*7.);
     base+=vec3(.32,.23,.09)*star*smoothstep(.43,.75,uv.y)*haze;
     base=mix(base,vec3(1.,.84,.56),orb*haze*.78);
     pixel=vec4(base,1.);return;
@@ -62,7 +73,7 @@ void main(){
   vec3 cells=floor(worldPoint*17.);
   float grain=fleck(cells.xz+cells.y*vec2(.73,.41));
   vec3 shaded=lit;
-  if(marketLight>.5 && abs(worldPoint.y)<.035){
+  if(district<.5 && abs(worldPoint.y)<.035){
     vec2 tile=worldPoint.xz*vec2(1.9,2.6);
     tile.x+=.5*mod(floor(tile.y),2.);
     vec2 edge=min(fract(tile),1.-fract(tile));
@@ -70,6 +81,20 @@ void main(){
     vec2 pool=vec2(mod(worldPoint.x-1.,6.)-3.,worldPoint.z+2.);
     float amber=exp(-dot(pool,pool)*.28);
     shaded=shaded*mix(.66,1.12,grout)+vec3(.29,.13,.045)*amber;
+  }
+  if(district>4.5 && abs(worldPoint.y)<.008){
+    vec2 grid=worldPoint.xz;
+    if(district>5.5 && district<6.5)grid=vec2(grid.x-grid.y,grid.x+grid.y)*.61;
+    vec2 seam=abs(fract(grid)-.5);
+    float inset=max(seam.x,seam.y);
+    float bevel=smoothstep(.46,.49,inset);
+    shaded*=1.-.42*bevel+.07*mod(floor(grid.x)+floor(grid.y),2.);
+    if(district>7.5){
+      float border=abs(abs(grid.y)-1.26);
+      float gold=1.-smoothstep(.018,.038,min(border,abs(border-.12)));
+      shaded=mix(shaded,vec3(.88,.57,.24),gold*.8);
+      shaded+=vec3(.15,.065,.24)*exp(-abs(grid.y+.92)*1.6);
+    }
   }
   pixel=vec4(shaded*(.97+.052*grain)+vec3(.016,.011,.006),1.);
 }`;
@@ -134,12 +159,46 @@ export function makeNightRenderer(canvas){
   gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.enable(gl.SCISSOR_TEST);
   const rounded=nightRound(), buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([...nightCube(),...nightGem(),...rounded,...nightEar()]),gl.STATIC_DRAW);
   for(const [index,offset] of [[0,0],[1,12]]){gl.enableVertexAttribArray(index);gl.vertexAttribPointer(index,3,gl.FLOAT,false,24,offset);}
-  const uniforms=Object.fromEntries(['origin','size','roll','eye','cameraRight','cameraUp','forward','tint','aspect','atmosphere','skyPass','zenith','horizon','scroll','clock','haze','marketLight','lens'].map(name=>[name,gl.getUniformLocation(program,name)]));
+  const uniforms=Object.fromEntries(['eye','cameraRight','cameraUp','forward','aspect','atmosphere','skyPass','zenith','horizon','scroll','clock','haze','district','areaRatio','lens'].map(name=>[name,gl.getUniformLocation(program,name)]));
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   const vec=(name,vector)=>gl.uniform3fv(uniforms[name],vector);
-  let focalRange=0,lastRoll=0;
-  const shape=(offset,vertices,x,y,z,w,h,d,color,roll=0)=>{if(Math.abs(x-focalRange)>w/2+27)return;if(roll!==lastRoll){gl.uniform1f(uniforms.roll,roll);lastRoll=roll;}vec('origin',[x,y,z]);vec('size',[w,h,d]);vec('tint',color);gl.drawArrays(gl.TRIANGLES,offset,vertices);};
-  const box=(...args)=>shape(0,36,...args),gem=(...args)=>shape(36,48,...args),round=(...args)=>shape(84,rounded.length/6,...args);
+  // Opaque meshes share one instance stream per shape and one upload per camera.
+  let focalRange=0;
+  const instanceSize=10, batches=[];
+  function mesh(first,count){
+    const batch={first,count,data:new Float32Array(instanceSize*512),length:0};
+    batches.push(batch);
+    return (x,y,z,w,h,d,color,roll=0)=>{
+      if(Math.abs(x-focalRange)>w/2+27)return;
+      if(batch.length===batch.data.length){
+        const grown=new Float32Array(batch.data.length*2);
+        grown.set(batch.data);
+        batch.data=grown;
+      }
+      const pos=batch.length, data=batch.data;
+      data[pos]=x;data[pos+1]=y;data[pos+2]=z;
+      data[pos+3]=w;data[pos+4]=h;data[pos+5]=d;
+      data[pos+6]=color[0];data[pos+7]=color[1];data[pos+8]=color[2];data[pos+9]=roll;
+      batch.length+=instanceSize;
+    };
+  }
+  const box=mesh(0,36),gem=mesh(36,48),round=mesh(84,rounded.length/6),ear=mesh(84+rounded.length/6,12);
+  const instances=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,instances);
+  gl.bufferData(gl.ARRAY_BUFFER,instanceSize*4,gl.DYNAMIC_DRAW);
+  for(let location=2;location<=5;location++){
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribDivisor(location,1);
+    gl.vertexAttribPointer(location,location===5?1:3,gl.FLOAT,false,instanceSize*4,(location-2)*12);
+  }
+  function flush(){
+    for(const batch of batches){
+      if(!batch.length)continue;
+      gl.bufferData(gl.ARRAY_BUFFER,batch.data,gl.DYNAMIC_DRAW,0,batch.length);
+      gl.drawArraysInstanced(gl.TRIANGLES,batch.first,batch.count,batch.length/instanceSize);
+      batch.length=0;
+    }
+  }
   const lamp=(x,z,color)=>{
     const iron=[.23,.29,.34];round(x,.12,z,.48,.24,.48,iron);round(x,1.3,z,.15,2.6,.15,iron);
     gem(x,2.42,z,.39,.27,.39,iron);round(x,2.67,z,.45,.5,.45,color);gem(x,2.94,z,.65,.31,.65,iron);
@@ -148,7 +207,6 @@ export function makeNightRenderer(canvas){
     const coat=costume?.coat||nightCoats[kind],cream=[.99,.9,.76],ink=[.085,.06,.075];
     const stripe=coat.map(c=>c*.48),scarf=costume?.trim||nightColors.mint;
     const iris=kind==='cat'?[.38,.69,.22]:[.24,.68,.86],leather=[.39,.24,.15];
-    const ear=(...args)=>shape(84+rounded.length/6,12,...args);
     const head=x+face*.11,hy=y+1.14+pulse,step=Math.sin(stride);
     // Slightly crouched haunches and forepaws under a cream bib.
     round(x,y+.59,z,.83,.98,.72,coat);round(x,y+.58,z+.22,.56,.79,.45,cream);
@@ -182,7 +240,30 @@ export function makeNightRenderer(canvas){
     round(head,hy-.211,z+.343,.25,.14,.19,cream);
     ear(head+face*.056,hy-.058,z+.491,.136,.098,.079,[.69,.37,.37],Math.PI);
     round(x,y+.884,z,.74,.17,.69,scarf);ear(x+face*.05,y+.735,z+.356,.39,.32,.15,scarf,Math.PI-.19);
-    if(costume?.style==='hat'){
+    if(costume?.style==='storm'){
+      const gold=[1,.82,.22];
+      for(const side of [-1,1]){
+        round(head+side*.51,hy+.03,z,.19,.35,.4,stripe);
+        gem(head+side*.54,hy+.03,z+.12,.13,.24,.21,scarf);
+        for(let i=0;i<3;i++){
+          const length=.31+i*.08;
+          box(x-face*(.46+length*.5),y+.54+i*.14+step*.04,z+side*.19,length,.07,.13,i===1?gold:scarf,-face*.36);
+        }
+      }
+      gem(head,hy+.38,z+.23,.22,.33,.15,gold);
+    }else if(costume?.style==='lynx'){
+      for(const side of [-1,1]){
+        ear(head+side*.43,hy+.73,z,.15,.41,.13,ink,-side*.28);
+        for(let j=0;j<3;j++){
+          ear(head+side*(.56-j*.05),hy-.1-j*.07,z+.13,.19,.36,.19,cream,-side*1.9);
+        }
+      }
+      // A crescent follows the collar.
+      for(let j=0;j<8;j++){
+        const angle=1.1+j*.58;
+        round(x+.11*Math.cos(angle),y+.65+.11*Math.sin(angle),z+.49,.08,.08,.06,scarf);
+      }
+    }else if(costume?.style==='hat'){
       round(head,hy+.41,z,1.05,.09,.76,scarf);ear(head,hy+.67,z,.66,.56,.59,scarf,-.2);
     }else if(costume?.style==='cape'){
       gem(x-face*.05,y+.55,z-.33,.87,.89,.29,scarf);
@@ -270,7 +351,15 @@ export function makeNightRenderer(canvas){
     round(x,kind==='king'?1.42:kind==='kiteguard'?1.4+swing:1.37,z+.81,.38,.39,.21,boss.open?mint:light);
     if(boss.mark!==null&&time<boss.markUntil)gem(x,2.65,z,.29,.37,.31,boss.mark===0?mint:pink);
     const bar=2.2*boss.hp/boss.maxHp;box(x,2.96,z,2.35,.15,.37,shadow);box(x-(2.2-bar)/2,2.96,z+.19,bar,.11,.08,boss.open?mint:pink);
-    if(boss.flash||(boss.clock>=1.22&&boss.clock<1.38))box(boss.target,.049,boss.targetZ,(boss.phase===1?boss.radius:2.6)*2,.071,3.44,boss.flash?light:pink);
+    if(boss.flash||(boss.clock>=1.22&&boss.clock<1.38)){
+      for(const zone of nightThreats(boss)){
+        box(zone.x,.049,zone.z,zone.w,.071,zone.d,boss.flash?[.81,.16,.13]:pink);
+        for(const side of [-1,1]){
+          box(zone.x,.09,zone.z+side*zone.d/2,zone.w,.025,.055,light);
+          box(zone.x+side*zone.w/2,.09,zone.z,.055,.025,zone.d,light);
+        }
+      }
+    }
   }
   function drawMetroRat(scene){
     const m=scene.metro,x=29.5,{steel,shadow,light,mint,pink}=nightColors;
@@ -917,6 +1006,16 @@ export function makeNightRenderer(canvas){
     }
     const cache=NIGHT_CACHES[scene.district];
     if(!scene.passage&&!scene.secrets.includes(scene.district))gem(cache.x,.33,cache.z,.32,.4,.34,light);
+    for(const echo of nightEchoes(scene)){
+      const angle=reduced.matches?0:scene.time*2+echo.id;
+      const height=echo.y+.09*Math.sin(angle);
+      gem(echo.x,height,echo.z,.42,.71,.42,[.71,.32,1]);
+      gem(echo.x,height,echo.z+.12,.21,.45,.24,[1,.83,1]);
+      for(let i=0;i<3;i++){
+        const a=angle+i*2.094;
+        round(echo.x+.39*Math.cos(a),height+.14*Math.sin(a),echo.z+.38*Math.sin(a),.09,.09,.09,[.97,.59,1]);
+      }
+    }
     if(scene.boss?.hp)drawNightRival(scene.boss,scene.time);
     for(const spark of scene.trial?.route||[])if(!spark.picked){
       const drift=reduced.matches?0:Math.sin(scene.time*6+spark.x)*.13;
@@ -930,7 +1029,23 @@ export function makeNightRenderer(canvas){
         const angle=spark/7*Math.PI*2;gem(burst.x+Math.cos(angle)*expand,burst.y+expand*.57,burst.z+Math.sin(angle)*expand,.08+burst.life*.25,.16,.12,light);
       }
     }
-    for(const shot of scene.shots){const color=shot.owner?pink:mint;round(shot.x,shot.y,shot.z,.31,.29,.31,color);round(shot.x-shot.vx*.028,shot.y,shot.z-shot.vz*.028,.19,.17,.17,color);}
+    for(const shot of scene.shots){
+      const {x,y,z,vx,vz,style}=shot;
+      if(style==='storm'){
+        gem(x,y,z,.33,.39,.33,[1,.95,.45]);
+        for(let i=1;i<=9;i++){
+          const dy=Math.sin(i*1.44)*.12;
+          gem(x-vx*i*.005,y+dy,z-vz*i*.005,.21,.21,.21,[.27,.97,1]);
+        }
+      }else if(style==='lynx'){
+        gem(x,y,z,.27,.39,.27,[1,.83,.31]);
+        round(x-vx*.023,y,z-vz*.023,.19,.18,.18,[.79,.52,1]);
+      }else{
+        const color=shot.owner?pink:mint;
+        round(x,y,z,.31,.29,.31,color);
+        round(x-vx*.028,y,z-vz*.028,.19,.17,.17,color);
+      }
+    }
     const {x,z}=district.exit;
     for(const side of [-1,1])box(x+side*.7,.92,z,.15,1.84,.22,steel);
     box(x,1.86,z,1.55,.17,.22,nightCanExit(scene)?mint:light);
@@ -943,6 +1058,23 @@ export function makeNightRenderer(canvas){
         for(const side of [-1,1])gem(player.x+.49+side*.28,1.89+player.y,-8.73,.26,.43,.08,shade);
       }
       if(!player.hurt||Math.floor(player.hurt*18)%2===0)character(player.x,player.y,player.z,index?'partner':'cat',player.face,Math.sin(player.stride)*.04,player.stride,NIGHT_COSTUMES[scene.costumes?.[index]??index]);
+      if(player.sprint>.3){
+        for(let i=0;i<3;i++){
+          const length=player.sprint*(.84+.23*i);
+          const height=.18+i*.22+.05*Math.sin(player.stride+i);
+          box(player.x-player.face*(.41+length/2),player.y+height,player.z,length,.045,.045,[.22,.93,1]);
+        }
+      }
+      if(player.jumps===3){
+        for(let i=0;i<7;i++){
+          const a=i*.9+(reduced.matches?0:scene.time*5);
+          gem(player.x+.52*Math.cos(a),player.y+.04,player.z+.52*Math.sin(a),.12,.18,.12,[1,.8,.33]);
+        }
+      }
+      if(player.ward)for(let i=0;i<8;i++){
+        const a=i*Math.PI/4+(reduced.matches?0:scene.time);
+        gem(player.x+.63*Math.cos(a),player.y+.64+.23*Math.sin(a),player.z+.62*Math.sin(a),.12,.21,.12,[.81,.47,1]);
+      }
       if(scene.boss?.hp)for(let heart=0;heart<player.hearts;heart++)gem(player.x-.28+heart*.27,player.y+1.69,player.z,.16,.18,.16,index?pink:mint);
     });
   }
@@ -955,7 +1087,10 @@ export function makeNightRenderer(canvas){
       const start=count===1?0:Math.floor((stacked?height:width)*index/count), end=count===1?(stacked?height:width):Math.floor((stacked?height:width)*(index+1)/count);
       const area=stacked?[0,height-end,width,end-start]:[start,0,end-start,height];
       const sky=scene.free&&scene.district===0?(scene.ending==='dawn'?[.42,.32,.38]:[.14,.23,.34]):nightSky[scene.district];
-      gl.uniform1f(uniforms.marketLight,scene.district===0?1:0);gl.viewport(...area);gl.scissor(...area);gl.clearColor(...sky,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.uniform1f(uniforms.district,scene.district);
+      gl.uniform1f(uniforms.areaRatio,area[2]/area[3]);
+      gl.uniform1f(uniforms.clock,reduced.matches?0:scene.time);
+      gl.viewport(...area);gl.scissor(...area);gl.clearColor(...sky,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       const horizon=scene.free&&scene.district===0&&scene.ending==='dawn'?[.98,.59,.38]:nightHorizons[scene.district];
       gl.uniform1i(uniforms.skyPass,1);vec('zenith',sky);vec('horizon',horizon);gl.uniform1f(uniforms.scroll,player.x*.083);gl.uniform1f(uniforms.haze,[1,3,6,7,8].includes(scene.district)?0:1);gl.drawArrays(gl.TRIANGLES,0,3);gl.uniform1i(uniforms.skyPass,0);
       const market=scene.district===0&&!scene.free;
@@ -965,6 +1100,7 @@ export function makeNightRenderer(canvas){
       const eye=[focalX-(market?2.45:0),side?3.5:market?5.7:7,focalZ+(trainFight?8.15:side?10:market?7.2:8)];
       const forward=nightUnit([focalX-eye[0],1-eye[1],focalZ-eye[2]]),right=nightUnit(nightCross(forward,[0,1,0]));
       vec('eye',eye);vec('forward',forward);vec('cameraRight',right);vec('cameraUp',nightCross(right,forward));vec('atmosphere',horizon.map((channel,index)=>channel*.27+sky[index]*.73));gl.uniform1f(uniforms.aspect,area[2]/area[3]);gl.uniform1f(uniforms.lens,1.8-(reduced.matches?0:player.dashTime*.65));drawDistrict(scene,index);
+      flush();
     });
   };
 }

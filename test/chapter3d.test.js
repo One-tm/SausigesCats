@@ -1,10 +1,10 @@
 import {passageMarks} from '../src/passages.js';
 import {BRIDGE,bridgeOpen} from '../src/bridge.js';
-import {nightDistrict} from '../src/chapter3d.js';
+import {nightDistrict,nightEchoes,nightThreats} from '../src/chapter3d.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {NIGHT_MARKET,newNight,newNightTrial,nightCanExit,nightCheckpoint,nightChoose,nightHint,nightPlatforms,stepNight} from '../src/chapter3d.js';
-import {NIGHT_CACHES,NIGHT_MYSTERY} from '../src/night-campaign.js';
+import {NIGHT_CACHES,NIGHT_COSTUMES,NIGHT_MYSTERY} from '../src/night-campaign.js';
 
 const delta=1/120;
 const place=(player,x,z)=>Object.assign(player,{x,z,y:0,vy:0,jumps:0});
@@ -18,6 +18,29 @@ function finishPassage(scene){
   for(const cat of scene.players)place(cat,exit.x,exit.z);
   stepNight(scene,[{use:true}],delta);
 }
+
+test('storm and lynx powers follow individual costumes and are disabled in races',()=>{
+  const outfits=['storm','lynx'].map(style=>NIGHT_COSTUMES.findIndex(item=>item.style===style));
+  const scene=newNight(2);
+  scene.costumes=outfits;
+  const [storm,lynx]=scene.players;
+  for(let i=0;i<120;i++)stepNight(scene,[{right:true},{right:true}],delta);
+  assert.ok(storm.x>lynx.x);
+  stepNight(scene,[{shoot:true},{shoot:true}],delta);
+  assert.equal(scene.shots.length,4);
+  assert.equal(scene.shots[0].vx,24);
+  assert.equal(new Set(scene.shots.slice(1).map(shot=>shot.vz)).size,3);
+  assert.equal(storm.sprint,0);
+  for(let i=0;i<4;i++)stepNight(scene,[{jump:true},{jump:true}],delta);
+  assert.equal(storm.jumps,2);
+  assert.equal(lynx.jumps,3);
+  const race=newNightTrial(2,0);
+  race.costumes=outfits;
+  for(let i=0;i<3;i++)stepNight(race,[{right:true,shoot:true},{jump:true,shoot:true}],delta);
+  assert.equal(race.players[0].sprint,0);
+  assert.equal(race.players[1].jumps,2);
+  assert.equal(race.shots.length,2);
+});
 
 test('air dash moves quickly, cannot repeat before landing, and has visible feedback',()=>{
   const scene=newNight(1,{district:1}), [player]=scene.players;
@@ -388,4 +411,50 @@ test('pump pressure and crocodile co-op interlock require the correct windows an
   stepNight(s,[{holdUse:true},{holdUse:true}],delta);assert.equal(s.hydro.hp,2);
   stepNight(s,[{holdUse:true},{holdUse:true}],delta);assert.equal(s.hydro.hp,2);
   const save=nightCheckpoint(s);assert.equal(newNight(2,save).progress,5);
+});
+
+test('late echoes, protection and the start of a fight survive reload for two players',()=>{
+  const scene=newNight(2,{district:5});
+  for(const [index,point] of nightEchoes(scene).entries()){
+    const cat=scene.players[index%2];
+    place(cat,point.x,point.z);
+    cat.y=point.y-.55;
+    assert.equal(stepNight(scene,[],delta),true);
+  }
+  assert.deepEqual(scene.echoes,[0,1,2]);
+  assert.ok(scene.players.every(cat=>cat.ward));
+  useAt(scene,7);useAt(scene,26);
+  const resumed=newNight(2,nightCheckpoint(scene));
+  assert.equal(resumed.boss.kind,'kiteguard');
+  assert.equal(nightEchoes(resumed).length,0);
+  resumed.boss.clock=1.22;
+  place(resumed.players[1],31,0);
+  stepNight(resumed,[],delta);
+  assert.equal(resumed.players[0].hearts,3);
+  assert.deepEqual(newNight(2,nightCheckpoint(resumed)).players.map(p=>p.ward),[false,true]);
+});
+
+test('factory crossfire and crown double strike share targets with the renderer',()=>{
+  for(const district of [7,8]){
+    const late={district,progress:district===7?3:0,fight:2};
+    const scene=newNight(1,{district,late});
+    const zones=nightThreats(scene.boss);
+    assert.equal(zones.length,2);
+    const second=zones[1];
+    place(scene.players[0],district===7?25:second.x,second.z);
+    scene.boss.clock=1.22;
+    stepNight(scene,[],delta);
+    assert.equal(scene.players[0].hearts,2);
+    assert.equal(newNight(1,nightCheckpoint(scene)).boss.phase,2);
+  }
+});
+
+test('all twelve echoes unlock the additional farewell in either ending',()=>{
+  const echoes=Array.from({length:12},(_,i)=>i);
+  for(const ending of ['restore','dawn']){
+    const scene=newNight(1,{district:8,ending,echoes:[...echoes,4,-1,12]});
+    assert.deepEqual(scene.echoes,echoes);
+    assert.match(nightHint(scene),/Заря выходит/);
+    assert.deepEqual(nightEchoes(newNightTrial(1,5)),[]);
+  }
 });

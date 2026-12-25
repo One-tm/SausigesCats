@@ -1,7 +1,8 @@
 import {paintSurface} from './surfaces.js';
+import {canParry,parrying} from './combat.js';
 import {caseMarker} from './story.js';
 import {paintBackdrop,paintCostume} from './art.js';
-import {ARENA_FLAG,COURT_SKINS,END,FLOOR,GEAR,MID_FLAG,SKINS} from './data.js';
+import {activeGear,ARENA_FLAG,COURT_SKINS,END,FLOOR,GEAR,MID_FLAG,SKINS} from './data.js';
 import {BRANCH_DOOR,CIRCUIT_GATE,hazardPhase,lidRaised} from './districts.js';
 import {crumbleState,occupied,platformX,platformY} from './engine.js';
 import {verticalPulse} from './vertical.js';
@@ -15,11 +16,85 @@ function label(ctx,text,x,y,color='#fff4d5',size=15){ctx.font=`800 ${size}px Tre
 function box(ctx,x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h);}
 function gradient(ctx,x,y,x2,y2,from,to){const fill=ctx.createLinearGradient(x,y,x2,y2);fill.addColorStop(0,from);fill.addColorStop(1,to);return fill;}
 
-export function cat(ctx,x,y,scale=1,skin=0,face=1,movement=0,custom=null,stride=0){
+function moonBlade(ctx,x,y,size,color){
+  ctx.save();ctx.translate(x,y);ctx.scale(size,size);
+  ctx.beginPath();ctx.moveTo(-6,-12);
+  ctx.bezierCurveTo(14,-7,14,7,-6,12);
+  ctx.quadraticCurveTo(6,0,-6,-12);
+  ctx.fillStyle=color;ctx.fill();ctx.restore();
+}
+
+function elementalCat(ctx,skin,movement,stride,airborne){
+  const [,fur,accent,kind]=skin;
+  const storm=kind==='storm',ink=storm?'#101933':'#3b214e';
+  const light=storm?'#5984d5':'#e0c3ff',white='#fffaee';
+  const wave=Math.sin(movement);
+  const coat=gradient(ctx,-12,-59,6,-23,light,fur);
+  const tailY=-27+wave*5;
+  if(storm){
+    stroke(ctx,ink,12,-11,-14,-32,-11,-28,tailY,-42,tailY-1);
+    stroke(ctx,accent,7,-11,-14,-32,-11,-28,tailY,-42,tailY-1);
+    stroke(ctx,white,2,-31,-12,-27,tailY-2,-42,tailY-1);
+  }else{
+    oval(ctx,-21,-14,11,8,ink);oval(ctx,-21,-15,9,6,light);
+    oval(ctx,-27,-16,5,6,fur);
+  }
+  for(const side of [-1,1]){
+    const step=side*stride;
+    const x=side*10+step*7,y=airborne?-9+side*3:-5-Math.max(0,step)*6;
+    stroke(ctx,ink,13,side*7,-15,x,y);
+    oval(ctx,x,y,9,6,ink);oval(ctx,x,y-1,7,4,storm?accent:white);
+  }
+  oval(ctx,0,-19,18,15,ink);oval(ctx,0,-20,16,13,coat);
+  polygon(ctx,white,-9,-26,10,-26,4,-10,0,-13,-4,-10);
+  for(const side of [-1,1]){
+    const x=side*16-stride*5,y=airborne?-22:-16+stride*side*4;
+    oval(ctx,x,y,7,8,ink);oval(ctx,x,y-1,5,6,coat);
+    oval(ctx,x,y+2,5,4,white);
+  }
+  const tip=-24+wave*4;
+  polygon(ctx,accent,-11,-30,-44,tip,-34,tip+4,-39,tip+10,-10,-22);
+  stroke(ctx,ink,9,-14,-26,0,-22,14,-26);
+  stroke(ctx,accent,5,-14,-26,0,-22,14,-26);
+  ctx.save();ctx.translate(0,wave*1.25);
+  for(const side of [-1,1]){
+    ctx.save();ctx.scale(side,1);
+    if(!storm)polygon(ctx,ink,16,-59,27,-77,26,-67,31,-71,24,-55);
+    polygon(ctx,ink,4,-54,25,-67,24,-43);
+    polygon(ctx,light,9,-53,22,-62,21,-45);
+    polygon(ctx,storm?accent:'#fa87be',13,-52,20,-59,19,-49);
+    if(!storm)polygon(ctx,white,17,-47,34,-42,28,-39,32,-33,17,-31);
+    ctx.restore();
+  }
+  oval(ctx,0,-42,28,20,ink);oval(ctx,0,-43,26,17,coat);
+  if(storm){
+    polygon(ctx,accent,2,-64,-6,-53,0,-53,-3,-45,10,-57,4,-57,8,-64);
+  }else{
+    moonBlade(ctx,1,-55,.48,white);
+    oval(ctx,-2,-55,1.8,1.8,accent);
+  }
+  for(const side of [-1,1]){
+    const eye=side*12;
+    oval(ctx,side*7+2,-34,10,7,white);
+    oval(ctx,eye,-43,7.8,9,ink);oval(ctx,eye,-43,6.1,7.6,accent);
+    oval(ctx,eye+1,-44,4.6,6.5,ink);oval(ctx,eye+3,-47,2,2,white);
+    stroke(ctx,ink,2.4,eye-side*5,-48,eye+side*7,-52);
+    for(let i=0;i<2;i++)stroke(ctx,white,1.3,side*18,-36+i*3,side*30,-39+i*6);
+  }
+  polygon(ctx,ink,-1,-36,6,-36,2,-32);
+  stroke(ctx,ink,1.5,-4,-31,0,-30,2,-32,5,-30,9,-31);
+  ctx.restore();
+}
+
+export function cat(ctx,x,y,scale=1,skin=0,face=1,movement=0,custom=null,stride=0,airborne=false){
   if(!custom&&paintCostume(ctx,x,y,74*scale,skin,face,movement,stride))return;
   const [,fur,accent,kind]=custom||SKINS[skin];
   const dark='#24203d', cream=kind==='king'?'#b0a0d1':'#ffebca';
   ctx.save();ctx.translate(x,y);ctx.scale(scale*face,scale);
+  if(kind==='storm'||kind==='lynx'){
+    elementalCat(ctx,custom||SKINS[skin],movement,stride,airborne);
+    ctx.restore();return;
+  }
   const gait=Math.sin(movement)*4;
   if(kind==='ghost'){ctx.globalAlpha*=.79;ctx.shadowBlur=13;ctx.shadowColor=accent;}
   ctx.strokeStyle=dark;ctx.lineWidth=13;ctx.beginPath();ctx.moveTo(-12,-16);ctx.bezierCurveTo(-39,-11,-48,-31,-35,-39+gait);ctx.stroke();ctx.strokeStyle=fur;ctx.lineWidth=9;ctx.stroke();
@@ -151,6 +226,20 @@ function patrolDraw(ctx,game,offset,span){
 }
 function projectileDraw(ctx,shot){
   const {kind,x,y}=shot;
+  if(kind==='bolt'||kind==='fan'){
+    ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(shot.vy,shot.vx));
+    if(kind==='bolt'){
+      lightWash(ctx,0,0,37,'#ffe97c');
+      stroke(ctx,'#ffc035',7,-42,4,-16,-5,-19,4,12,-2);
+      stroke(ctx,'#ffffde',3,-42,4,-16,-5,-19,4,12,-2);
+    }else{
+      lightWash(ctx,0,0,29,'#df9bff');
+      moonBlade(ctx,-13,0,.68,'#b690ff88');
+      moonBlade(ctx,0,0,1.16,'#a95feb');
+      moonBlade(ctx,2,0,1,'#ffecff');
+    }
+    ctx.restore();return;
+  }
   if(kind==='ticket'){
     box(ctx,x-14,y-7,28,14,'#a5e5f4');stroke(ctx,'#384a67',2,x-7,y-4,x-7,y+4);
     oval(ctx,x+6,y,3,3,'#334156');return;
@@ -185,6 +274,13 @@ function projectileDraw(ctx,shot){
   }
   if(kind==='feather'){
     polygon(ctx,'#f5cbef',x-7,y-14,x+7,y-10,x+4,y+11,x,y+18,x-5,y+5);return;
+  }
+  if(canParry(shot)||kind==='counter'){
+    const glow=kind==='counter'?'#7dffed':'#ffce67';
+    const tail=-Math.sign(shot.vx);
+    lightWash(ctx,x,y,39,glow);
+    for(const dy of [-6,0,6])stroke(ctx,glow,2,x+tail*12,y+dy,x+tail*(dy?28:40),y+dy);
+    ctx.beginPath();ctx.arc(x,y,17,0,Math.PI*2);ctx.strokeStyle=glow;ctx.lineWidth=2;ctx.stroke();
   }
   const color=shot.friendly?'#a7f7fa':kind==='spark'?'#ffcd81':kind==='bubble'?'#8de6da':'#f594e9';
   oval(ctx,x,y,kind==='crownRay'?26:14,kind==='magnet'?23:12,color+'54');oval(ctx,x,y,kind==='crownRay'?21:8,8,color);
@@ -559,6 +655,26 @@ function geometry(ctx,game,offset,span,top,height){
   for(const [text,x] of [['ВПЕРЁД →',165],['ФЛАЖОК',1410]])label(ctx,text,x,514,'#ffe1a3a7',13);
 }
 export function outfitDraw(ctx,gear,face){
+  if(gear.weapon==='bolt'||gear.weapon==='fan'){
+    ctx.save();ctx.scale(face,1);ctx.translate(23,-17);
+    if(gear.weapon==='bolt'){
+      stroke(ctx,'#24244c',8,-5,5,9,-9);
+      polygon(ctx,'#ffe15b',8,-16,1,-4,8,-6,5,4,19,-12,11,-9,16,-18);
+      oval(ctx,0,0,3,3,'#ecffff');
+    }else{
+      for(const angle of [-.6,0,.6]){
+        ctx.save();ctx.rotate(angle);
+        stroke(ctx,'#67418b',4,0,0,11,-5);
+        moonBlade(ctx,10,-5,.56,'#eed5ff');ctx.restore();
+      }
+      oval(ctx,0,0,4,4,'#ffe399');
+    }
+    ctx.restore();
+  }
+  if(gear.charm==='dawn'){
+    lightWash(ctx,0,-18,16,GEAR.dawn.color);
+    label(ctx,'☀',0,-12,GEAR.dawn.color,18);
+  }
   if(gear.hat){oval(ctx,face*5,-62,26,5,GEAR.hat.color);polygon(ctx,'#805bb4',-15,-62,-8,-76,11,-77,17,-62);label(ctx,'☾',0,-65,'#fff2c0',12);}
   if(gear.glasses){
     for(const offset of [-11,12]){oval(ctx,offset,-44,10,8,'#2c284e');oval(ctx,offset,-44,8,6,GEAR.glasses.color);label(ctx,'✦',offset,-40,'#fff5ce',11);}
@@ -568,9 +684,48 @@ export function outfitDraw(ctx,gear,face){
   if(gear.shoes)for(const offset of [-10,12]){oval(ctx,offset,-3,10,5,'#c44958');stroke(ctx,'#ffefe0',2,offset-6,0,offset+6,0);}
 }
 function playerPose(ctx,game,player){
+  if(player.hp&&!game.room){
+    const x=player.x,y=player.y-33;
+    if(player.sparks===3||parrying(player)){
+      const hue=player.sparks===3?'#ffdc84':'#7dffed';
+      oval(ctx,x,y,45,45,hue+'26');
+      ctx.strokeStyle=hue;ctx.lineWidth=2;
+      for(let index=0;index<3;index++){
+        const angle=game.time*2+index*Math.PI*2/3;
+        ctx.beginPath();ctx.arc(x,y,45,angle,angle+1.85);ctx.stroke();
+      }
+    }
+    for(let i=0;i<player.sparks;i++){
+      const dx=x+(i-(player.sparks-1)/2)*13;
+      oval(ctx,dx,y+43,6,6,'#261e3e');
+      label(ctx,'✦',dx,y+47,'#ffdc84',12);
+    }
+  }
   const running=player.grounded&&Math.abs(player.vx)>1;
   const gait=running?Math.sin(player.stride):0;
   const dash=player.dash>.08, airborne=!player.grounded;
+  const kind=SKINS[game.save.skins[player.id]][3];
+  if(player.hp&&kind==='storm'&&player.sprint>0){
+    ctx.save();ctx.translate(player.x,player.y);ctx.scale(player.face,1);
+    ctx.globalAlpha*=player.sprint;
+    const end=-32-57*player.sprint;
+    for(const dy of [-34,-12]){
+      const arc=dy+5*Math.sin(game.time*36+dy);
+      stroke(ctx,'#ffd748',4,-12,dy,-43,arc,-36,arc-6,end,dy);
+      stroke(ctx,'#fffada',1.5,-12,dy,-43,arc,-36,arc-6,end,dy);
+    }
+    ctx.restore();
+  }
+  if(player.hp&&kind==='lynx'&&airborne&&player.jumps>=2){
+    ctx.save();ctx.translate(player.x,player.y+3);ctx.rotate(Math.PI/2);
+    const count=player.jumps===3?5:3;
+    for(let i=0;i<count;i++){
+      const phase=game.time*5+i*Math.PI*2/count;
+      moonBlade(ctx,Math.sin(phase)*5,Math.cos(phase)*28,.49,'#ffddff');
+    }
+    if(player.jumps===3)lightWash(ctx,0,0,32,'#d7a2ff');
+    ctx.restore();
+  }
   const attack=Math.max(0,(player.hit-.13)/.19);
   const carrying=!game.room&&!game.boss?.dead&&game.boss?.ball?.owner===player.id;
   const squash=player.land*.85+(dash?.17:0)-(airborne&&!dash?.095:0);
@@ -579,8 +734,8 @@ function playerPose(ctx,game,player){
   ctx.save();ctx.translate(player.x+player.face*attack*9,player.y-rise);ctx.rotate(lean+player.face*attack*.17);ctx.scale(1+squash,1-squash);
   const breath=running?player.stride:game.time*2.7+player.id;
   const court=!game.room&&game.boss?.pattern==='basket'&&game.boss.active&&!game.boss.dead&&player.x>=2955;
-  cat(ctx,0,0,.93,court?COURT_SKINS[player.id]:game.save.skins[player.id],player.face,breath,null,gait);
-  outfitDraw(ctx,game.save.gear[player.id],player.face);
+  cat(ctx,0,0,.93,court?COURT_SKINS[player.id]:game.save.skins[player.id],player.face,breath,null,gait,airborne);
+  outfitDraw(ctx,activeGear(game.save,player.id),player.face);
   if(carrying)orangeBall(ctx,player.face*23,-34,player.stride*.3);
   ctx.restore();
 }

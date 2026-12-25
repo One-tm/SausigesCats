@@ -1,11 +1,11 @@
 import {districtLayout,hazardPhase,lidRaised,secretLayout} from '../src/districts.js';
-import {caseMarker,endingText,validTheory} from '../src/story.js';
+import {SUN_CIRCUITS,darkCircuit,flipLights,MORNING,storyEcho,storyEpilogue,caseMarker,endingText,validTheory} from '../src/story.js';
 import {assignPads,mapPad,readPads} from '../src/gamepad.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ARENA_FLAG,COURT_SKINS,defaultSave,END,FLOOR,GEAR,LEVELS,loadSave,persist,SKINS} from '../src/data.js';
 import {basketRim} from '../src/combat.js';
-import {createGame,crumbleState,enterVertical,platformY,step} from '../src/engine.js';
+import {choosePlan,createGame,crumbleState,enterVertical,platformY,step} from '../src/engine.js';
 import {VERTICAL_LEVELS} from '../src/vertical.js';
 const delta=1/120;
 function run(game,seconds,inputs=[]){for(let tick=0;tick<Math.round(seconds/delta);tick++)step(game,inputs,delta);}
@@ -202,7 +202,7 @@ test('vertical checkpoints resume a chosen section, preserve the team and reject
 });
 test('free exploration, skin-gated secrets, save round trip',()=>{
   const save=defaultSave();const game=createGame(save,2,8,true);
-  assert.equal(game.boss,null);assert.ok(game.gate);assert.equal(SKINS.length,12);
+  assert.equal(game.boss,null);assert.ok(game.gate);assert.equal(SKINS.length,14);
   save.huntSolved.push(8);at(game.players[1],game.layout.door);step(game,[{},{special:true}],delta);assert.deepEqual(save.huntOpened,[]);
   save.skins[0]=9;run(game,1.15);at(game.players[1],game.layout.door);step(game,[{},{special:true}],delta);step(game,[{},{use:true}],delta);assert.ok(game.room);
   const store=new Map();const storage={setItem:(key,value)=>store.set(key,value),getItem:key=>store.get(key)};
@@ -322,6 +322,7 @@ test('equipment pickups persist, both default powers differ and the ball hits a 
 
 test('equipment has reachable supports, the disc returns and the comet restores a spent dash',()=>{
   for(const item of Object.values(GEAR)){
+    if(item.circuit||item.starter)continue;
     const point=item.cache?secretLayout(item.level).chest:item;
     const layout=item.cache?secretLayout(item.level):districtLayout(item.level);
     assert.ok(layout.platforms.some(surface=>surface.x<point.x&&surface.x+surface.w>point.x&&surface.y===(point.y??FLOOR)),item.name);
@@ -466,7 +467,119 @@ test('district radio beacons share progress and heal the team once',()=>{
     });
     step(game,[],delta);
     assert.equal(game.beacons,3);
+    assert.deepEqual(game.save.stations,[index]);
     assert.deepEqual(game.players.map(cat=>cat.hp),[3,5]);
     assert.equal(game.events.filter(event=>event.type==='broadcast'&&event.text).length,1);
   }
+});
+
+test('radio choices persist for both players and return one act later',()=>{
+  for(const choice of [0,1]){
+    const save=loadSave({getItem:()=>'{"version":1}'});
+    for(let index=0;index<9;index++){
+      assert.equal(choosePlan(createGame(save,1,index),choice),false);
+      const game=createGame(save,2,index,false,true);
+      assert.ok(choosePlan(game,choice));
+      assert.equal(choosePlan(game,1-choice),false);
+      assert.ok(storyEcho(save,index));
+      const resumed=createGame(structuredClone(save),2,index,false,'arena');
+      for(const player of resumed.players)player.y=700;
+      step(resumed,[{special:true},{special:true}],delta);
+      for(const player of resumed.players){
+        assert.equal(player.inv,choice?1.25:2.5);
+        assert.equal(player.special,choice?1.12*.7:1.12);
+      }
+    }
+    save.ending='chorus';
+    assert.equal(storyEpilogue(save).length,4);
+    const trial=createGame(save,1,7,false,'arena');
+    trial.arenaTrial=true;
+    step(trial,[{special:true}],delta);
+    assert.equal(trial.players[0].special,1.12);
+  }
+});
+
+test('storm sprint, moon jump and weapons are independent in co-op',()=>{
+  const save=defaultSave();
+  save.skins=[12,13];
+  const game=createGame(save,2,0,true);
+  const [storm,lynx]=game.players;
+  run(game,.85,[{right:true}]);
+  assert.equal(storm.sprint,1);
+  assert.equal(storm.vx,340);
+  step(game,[{right:true,special:true},{special:true}],delta);
+  const bolt=game.shots.find(shot=>shot.kind==='bolt');
+  assert.ok(bolt.punched instanceof Set);
+  assert.deepEqual(game.shots.filter(shot=>shot.kind==='fan').map(shot=>shot.vy),[-186,0,186]);
+  for(let n=0;n<4;n++)step(game,[{jump:true},{jump:true}],delta);
+  assert.equal(storm.sprint,0);
+  assert.equal(storm.jumps,2);
+  assert.equal(lynx.jumps,3);
+  assert.equal(game.events.filter(event=>event.type==='moonLeap').length,1);
+  save.gear[1].weapon='bolt';
+  const replay=createGame(save,2);
+  step(replay,[{special:true},{special:true}],delta);
+  assert.equal(replay.shots.length,2);
+  assert.ok(replay.shots.every(shot=>shot.kind==='bolt'&&!shot.punched));
+});
+
+test('the three secret circuits are solvable with the hints and never wrap rows',()=>{
+  assert.deepEqual(flipLights(Array(9).fill(false),3,2),[false,true,true,false,false,true,false,false,false]);
+  for(const scheme of SUN_CIRCUITS){
+    let board=darkCircuit(scheme);
+    assert.ok(board.includes(false));
+    for(const index of scheme.switches)board=flipLights(board,scheme.size,index);
+    assert.ok(board.every(Boolean));
+  }
+});
+
+test('the last morning airs once across districts and repeat visits in free play',()=>{
+  const save=defaultSave();
+  for(const index of [3,3,6,8,0,1,2,5,4,7,8]){
+    const previous=save.mornings.length;
+    const game=createGame(save,index%2+1,index,true);
+    for(const snack of game.layout.snacks.filter(item=>item.beacon)){
+      at(game.players[0],snack.x,snack.y+26);
+      step(game,[],delta);
+    }
+    assert.ok(game.events.some(event=>event.type==='broadcast'&&event.text===MORNING[index]));
+    assert.equal(game.events.some(event=>event.type==='morning'),previous===8&&index===7);
+  }
+  assert.equal(save.mornings.length,9);
+  assert.deepEqual(save.stations,save.mornings);
+});
+
+test('three timed parries refill magic and absorb one hit for the defender',()=>{
+  const save=defaultSave();
+  save.gear[1].charm='dawn';
+  const game=createGame(save,2);
+  const [cat,partner]=game.players;
+  assert.equal(partner.sparks,3);
+  const shoot=kind=>game.shots.push({x:cat.x+17,y:cat.y-25,vx:-200,vy:0,kind,life:1});
+  for(let i=1;i<=3;i++){
+    cat.special=.8;
+    shoot('spark');
+    step(game,[{attack:true}],delta);
+    assert.equal(game.shots.at(-1).kind,'counter');
+    assert.equal(cat.special,0);
+    assert.equal(cat.sparks,i);
+    run(game,.34);
+  }
+  shoot('flood');
+  step(game,[{attack:true}],delta);
+  assert.equal(cat.hp,5);
+  assert.equal(cat.sparks,0);
+  assert.equal(partner.sparks,3);
+  assert.equal(game.events.filter(event=>event.type==='guardBreak').length,1);
+});
+
+test('a late swing cannot reflect a spark',()=>{
+  const game=createGame(defaultSave());
+  const cat=game.players[0];
+  step(game,[{attack:true}],delta);
+  run(game,.14);
+  game.shots.push({x:cat.x+15,y:cat.y-26,vx:-200,vy:0,kind:'spark',life:1});
+  step(game,[],delta);
+  assert.equal(cat.hp,4);
+  assert.equal(cat.sparks,0);
 });
