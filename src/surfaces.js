@@ -1,6 +1,6 @@
 // Repeating material swatches in world pixels. Each camera shares the same canvases.
 const surfaceKits = [
-  ['masonry','#465055','#242e39','#b5a384','#879863'],
+  ['masonry','#504037','#18283b','#fae491','#58bc81'],
   ['tile','#698684','#29474f','#d1b991','#ebbd69'],
   ['steel','#604657','#2c263d','#c68aa1','#eaa5d4'],
   ['brick','#51625b','#233938','#9e9580','#7fb7a6'],
@@ -57,6 +57,23 @@ function surfaceSwatch(index){
     c.fillStyle=shadow;c.fillRect(x,0,1,4);
     if(index===0||index===3){c.fillStyle=trim;const k=noise()*11;c.beginPath();c.moveTo(x,2);c.quadraticCurveTo(x+5,17+k,x+11,3);c.fill();}
     if(index===1){c.fillStyle=shadow;c.fillRect(x+4,1,2,2);}
+  }
+  if(index===0){
+    for(let i=0;i<80;i++){
+      const x=noise()*w,y=5+noise()*6;
+      c.fillStyle=i%3?'#257769':'#4a9860';
+      c.beginPath();c.ellipse(x,y,5,4+noise()*7,noise()-.5,0,Math.PI*2);c.fill();
+      line(i%4?'#b8da60':'#fbe58c',1.5,x,y-4,x+noise()*6-3,noise()*3);
+    }
+    for(let x=5;x<w;x+=34){
+      c.strokeStyle='#1b3d3c';c.lineWidth=4;
+      c.beginPath();c.moveTo(x,7);c.bezierCurveTo(x-6,29,x+21,35,x+14,58);c.stroke();
+      line('#217a68',2,x,7,x+7,27);
+      for(let leaf=1;leaf<=5;leaf++){
+        c.fillStyle=leaf%2?'#51a45a':'#24634d';
+        c.beginPath();c.ellipse(x+leaf*2.7,leaf*7+6,3,7,leaf%2?-.7:.75,0,Math.PI*2);c.fill();
+      }
+    }
   }
   materialSwatches.set(index,tile);return tile;
 }

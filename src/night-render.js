@@ -240,7 +240,25 @@ export function makeNightRenderer(canvas){
     round(head,hy-.211,z+.343,.25,.14,.19,cream);
     ear(head+face*.056,hy-.058,z+.491,.136,.098,.079,[.69,.37,.37],Math.PI);
     round(x,y+.884,z,.74,.17,.69,scarf);ear(x+face*.05,y+.735,z+.356,.39,.32,.15,scarf,Math.PI-.19);
-    if(costume?.style==='storm'){
+    const metal=[1,.72,.26];
+    const midnight=[.1,.13,.24];
+    for(const side of [-1,1]){
+      round(x+side*.34,y+.71-step*side*.06,z+.17,.31,.26,.36,scarf,side*.3);
+      round(x+side*.34,y+.64-step*side*.06,z+.22,.3,.065,.32,metal,side*.3);
+      round(x+side*.23,y+.21+Math.max(0,step*side)*.1,z+.14+step*side*.1,.37,.11,.44,scarf);
+    }
+    if(costume?.style!=='lynx'){
+      gem(x,y+.64,z+.48,.24,.31,.09,metal);
+      gem(x,y+.64,z+.53,.15,.21,.08,scarf);
+    }
+    if(costume?.style==='scarf'){
+      const band=kind==='cat'?midnight:scarf;
+      round(head,hy+.26,z,1.08,.14,.82,band);
+      gem(head,hy+.26,z+.41,.18,.2,.08,metal);
+      for(const side of [-1,1]){
+        box(x-face*.67,y+.86+step*.055+side*.065,z-.12,.86,.14,.1,scarf,face*(.16+side*.14));
+      }
+    }else if(costume?.style==='storm'){
       const gold=[1,.82,.22];
       for(const side of [-1,1]){
         round(head+side*.51,hy+.03,z,.19,.35,.4,stripe);
@@ -264,9 +282,18 @@ export function makeNightRenderer(canvas){
         round(x+.11*Math.cos(angle),y+.65+.11*Math.sin(angle),z+.49,.08,.08,.06,scarf);
       }
     }else if(costume?.style==='hat'){
-      round(head,hy+.41,z,1.05,.09,.76,scarf);ear(head,hy+.67,z,.66,.56,.59,scarf,-.2);
+      round(head,hy+.41,z,1.15,.1,.84,scarf);
+      ear(head,hy+.7,z,.72,.65,.62,scarf,-.25);
+      round(head,hy+.51,z,.7,.1,.62,metal);
+      gem(head+.07,hy+.54,z+.32,.18,.24,.12,coat);
+      gem(head+.14,hy+1,z,.17,.24,.15,metal);
     }else if(costume?.style==='cape'){
-      gem(x-face*.05,y+.55,z-.33,.87,.89,.29,scarf);
+      for(const side of [-1,1]){
+        const spread=.58+step*.06;
+        gem(x+side*spread,y+.74,z-.28,.48,.97,.24,scarf,-side*.74);
+        gem(x+side*.54,y+.54,z-.26,.32,.72,.22,cream,-side*1.1);
+        gem(head+side*.4,hy+.4,z+.18,.13,.28,.14,metal,side*.2);
+      }
     }else{
       round(head,hy+.326,z,.96,.095,.69,leather);
       for(const side of [-1,1]){
@@ -303,33 +330,45 @@ export function makeNightRenderer(canvas){
   function drawNightRival(boss,time){
     const {x,z,kind}=boss, {light,mint,pink,steel,shadow}=nightColors;
     const swing=Math.sin(time*4)*.22;
-    const iron=[.19,.24,.31],flange=[.52,.38,.28],bronze=[.77,.52,.28],ivory=[.93,.84,.69];
+    const strike=Math.max(0,1-Math.abs(boss.clock-1.23)*6);
+    const turn=Math.tanh(boss.target-x);
+    const look=x+turn*.12;
+    const iron=[.085,.12,.23],flange=[.82,.38,.14],bronze=[1,.67,.2],ivory=[.93,.84,.69];
     round(x,.05,z,2.7,.06,1.9,[.12,.13,.22]);
     if(kind==='king'){
+      for(const side of [-1,1]){
+        gem(x+side*.82,1.05,z-.31,.96,2.1,.63,[.37,.1,.66],side*.35);
+        for(let i=0;i<3;i++){
+          gem(x+side*(.57+i*.2),1.72+i*.2+swing*.32,z-.24,.23,.68,.26,boss.phase===2?pink:bronze,-side*.47);
+        }
+      }
       const raised=boss.phase===2?.2:0;
       round(x,1.07,z-.16,1.58,2.05,.95,[.23,.14,.33]);
       for(const side of [-1,1]){
-        round(x+side*.37,.23,z+.26,.56,.45,.69,iron);
+        const reach=side*turn>0?strike:0;
+        round(x+side*.37,.23+Math.max(0,side*swing)*.55,z+.26+side*swing,.56,.45,.69,iron);
+        round(x+side*(.81+reach*.49),1.04+side*swing+reach*.46,z+.43,.5,.5,.56,bronze);
+        for(let i=0;i<3;i++)gem(x+side*(.75+reach*.49+i*.106),.89+side*swing+reach*.46,z+.66,.095,.35,.12,ivory,side*.4);
         round(x+side*.6,1.32,z+.02,.61,1.01,.53,[.37,.27,.46],side*(.21+swing*.15));
         round(x+side*.62,1.55,z+.19,.66,.28,.59,flange,side*.25);
         box(x+side*.54,.76,z+.39,.05,.79,.07,bronze,side*.18);
       }
-      round(x,2.05+raised,z,1.36,.98,.92,[.35,.31,.4]);
+      round(look,2.05+raised,z,1.36,.98,.92,[.35,.31,.4]);
       for(const side of [-1,1]){
-        gem(x+side*.49,2.56+raised,z+.01,.39,.61,.41,[.35,.31,.4],-side*.3);
-        round(x+side*.25,2.09+raised,z+.43,.33,.15,.13,iron,side*.21);
-        round(x+side*.25,2.08+raised,z+.51,.16,.098,.047,boss.phase===2?pink:ivory,side*.21);
+        gem(look+side*.49,2.56+raised,z+.01,.39,.61,.41,[.35,.31,.4],-side*.3);
+        round(look+side*.25,2.09+raised,z+.43,.33,.15,.13,iron,side*.21);
+        round(look+side*.25,2.08+raised,z+.51,.16,.098,.047,boss.phase===2?pink:ivory,side*.21);
       }
-      round(x,1.89+raised,z+.4,.67,.34,.44,[.61,.53,.58]);
-      round(x,1.99+raised,z+.67,.21,.128,.09,iron);
-      round(x,2.48+raised,z+.09,1.04,.18,.83,bronze);
-      for(const side of [-1,0,1])gem(x+side*.35,2.63+raised,z+.17,.24,side?.26:.35,.24,light,side*.21);
+      round(look,1.89+raised,z+.4,.67,.34,.44,[.61,.53,.58]);
+      round(look,1.99+raised,z+.67,.21,.128,.09,iron);
+      round(look,2.48+raised,z+.09,1.04,.18,.83,bronze);
+      for(const side of [-1,0,1])gem(look+side*.35,2.63+raised,z+.17,.24,side?.26:.35,.24,light,side*.21);
     }
     else if(kind==='kiteguard'){
       const center=1.4+swing;
       round(x,center,z,1.47,1.48,1.13,steel);round(x,center,z+.47,1.15,1.13,.37,iron);
       for(let blade=0;blade<4;blade++){
-        const angle=time*3+blade*Math.PI*.5,dx=Math.cos(angle),dy=Math.sin(angle);
+        const angle=time*4+strike+blade*Math.PI*.5,dx=Math.cos(angle),dy=Math.sin(angle);
         box(x+dx*.74,center+dy*.74,z+.55,.84,.11,.14,flange,angle);
         box(x+dx*1.14,center+dy*1.14,z+.54,.53,.36,.28,steel,angle+.23);
         box(x+dx*1.31,center+dy*1.31,z+.66,.22,.21,.048,bronze,angle+.23);
@@ -348,6 +387,13 @@ export function makeNightRenderer(canvas){
       box(x,2.1,z,.62,.48,.65,iron);round(x,2.24,z+.32,.42,.4,.17,ivory);
       box(x+.08,2.25,z+.42,.18,.033,.08,flange,-.7);
     }
+    if(kind!=='king'){
+      for(const side of [-1,1]){
+        const height=kind==='kiteguard'?1.4+swing:1.37;
+        gem(x+side*.86,height,z+.32,.42,.76,.31,iron,side*.39);
+        gem(x+side*.86,height,z+.5,.24,.53,.15,kind==='kiteguard'?mint:pink,side*.39);
+      }
+    }
     round(x,kind==='king'?1.42:kind==='kiteguard'?1.4+swing:1.37,z+.81,.38,.39,.21,boss.open?mint:light);
     if(boss.mark!==null&&time<boss.markUntil)gem(x,2.65,z,.29,.37,.31,boss.mark===0?mint:pink);
     const bar=2.2*boss.hp/boss.maxHp;box(x,2.96,z,2.35,.15,.37,shadow);box(x-(2.2-bar)/2,2.96,z+.19,bar,.11,.08,boss.open?mint:pink);
@@ -363,7 +409,7 @@ export function makeNightRenderer(canvas){
   }
   function drawMetroRat(scene){
     const m=scene.metro,x=29.5,{steel,shadow,light,mint,pink}=nightColors;
-    const brass=[.84,.5,.19],coat=[.34,.39,.55],red=[.74,.19,.24],cream=[1,.91,.69];
+    const brass=[1,.58,.17],coat=[.17,.23,.42],red=[1,.11,.24],cream=[1,.91,.69];
     const charged=m.stage===1&&m.clock<1.4;
     const open=m.stage===1&&m.clock>=2.25&&!m.discharged&&m.relay;
     const bob=.055*Math.sin(scene.time*5),tip=charged?.4:.08;
@@ -373,29 +419,32 @@ export function makeNightRenderer(canvas){
       round(x+.54+t*1.55,.56+.55*t+Math.sin(a)*(.32+tip),-.28,.37-i*.018,.31-i*.012,.31-i*.012,i%2?brass:steel);
     }
     for(const side of [-1,1]){
-      round(x+side*.42,.25,.06,.59,.52,.65,shadow);
-      round(x+side*.42,.19,.34,.54,.29,.66,brass);
+      const step=side*.12*Math.sin(scene.time*6);
+      round(x+side*.42,.25+Math.max(0,step),.06+step,.59,.52,.65,shadow);
+      round(x+side*.42,.19+Math.max(0,step),.34+step,.54,.29,.66,brass);
     }
     round(x,1.06+bob,0,1.52,1.49,.95,coat);
     box(x,1.04+bob,.47,.81,.62,.14,shadow);
     for(let i=0;i<3;i++)box(x-.25+i*.25,1.04+bob,.56,.17,.42,.08,i<m.hp?(open?mint:light):steel);
-    round(x-.09,2.01+bob,0,1.63,1.14,.99,coat);
+    const head=x+.16*Math.tanh(scene.players[0].x-x);
+    round(head-.09,2.01+bob,0,1.63,1.14,.99,coat);
     for(const side of [-1,1]){
-      const ex=x+side*.71,ey=2.62+bob+(charged&&m.turn%2?.17:0);
+      const ex=head+side*.71,ey=2.62+bob+(charged&&m.turn%2?.17:0);
       round(ex,ey,-.05,.88,.91,.29,brass);round(ex,ey,.12,.66,.71,.17,pink);
       round(ex,ey,.23,.31,.37,.09,shadow);
-      round(x+side*.34,2.19+bob,.43,.46,.43,.18,cream);
-      round(x+side*.34-.09,2.16+bob,.54,.18,.24,.09,shadow);
-      box(x+side*.34,2.42+bob,.53,.5,.09,.09,shadow,side*.24);
-      round(x+side*.8,1.3+bob,0,.41,.88,.48,steel,side*.45);
-      round(x+side*.97,1.04+bob,.18,.44,.48,.48,brass);
+      round(head+side*.34,2.19+bob,.43,.46,.43,.18,cream);
+      round(head+side*.34-.09,2.16+bob,.54,.18,.24,.09,shadow);
+      box(head+side*.34,2.42+bob,.53,.5,.09,.09,shadow,side*.24);
+      const lift=charged?.45:side*Math.sin(scene.time*6)*.18;
+      round(x+side*.8,1.3+bob+lift*.5,0,.41,.88,.48,steel,side*(.45+lift));
+      round(x+side*(.97+lift*.45),1.04+bob+lift,.18,.44,.48,.48,brass);
       for(let k=0;k<3;k++)box(x+side*.57,1.83+bob+k*.09,.71,.72,.028,.04,cream,side*(k-1)*.17);
     }
-    round(x-.12,1.91+bob,.52,.86,.54,.68,coat);
-    round(x-.23,1.99+bob,.88,.32,.21,.16,red);
-    for(const dx of [-.14,.07])box(x+dx,1.65+bob,.82,.17,.33,.12,cream);
-    round(x-.05,2.59+bob,.09,1.35,.34,.94,red,-.08);
-    box(x-.13,2.48+bob,.49,1.2,.1,.57,shadow,-.08);
+    round(head-.12,1.91+bob,.52,.86,.54,.68,coat);
+    round(head-.23,1.99+bob,.88,.32,.21,.16,red);
+    for(const dx of [-.14,.07])box(head+dx,1.65+bob,.82,.17,.33,.12,cream);
+    round(head-.05,2.59+bob,.09,1.35,.34,.94,red,-.08);
+    box(head-.13,2.48+bob,.49,1.2,.1,.57,shadow,-.08);
     for(const side of [-1,1]){
       for(const height of [.89,1.19])round(x+side*.48,height+bob,.57,.091,.092,.057,brass);
       for(const height of [.83,.96,1.09])box(x+side*.68,height+bob,.42,.21,.037,.083,shadow,side*.2);
@@ -422,7 +471,7 @@ export function makeNightRenderer(canvas){
     const defeated=f.phase==='defeated',farewell=scene.time-scene.market.dawn;
     if(defeated&&farewell>2.8)return;
     const x=f.x+(defeated?farewell*3:0),z=f.z,pool=LIGHT_POOLS[Math.min(f.freed,2)],post=SWITCH_POST;
-    const plum=[.25,.13,.32],mane=[.43,.23,.46],ivory=[1,.86,.62],ink=[.09,.065,.15],gold=[1,.69,.24];
+    const plum=[.15,.075,.29],mane=[.63,.18,.57],ivory=[1,.86,.62],ink=[.09,.065,.15],gold=[1,.69,.24];
     const breath=f.phase==='inhale'?Math.min(1,f.elapsed/(1.65-f.freed*.15)):0;
     const dazed=f.phase==='dazed',rush=f.phase==='charge';
     const lift=defeated?Math.abs(Math.sin(farewell*6))*.44:dazed?-.53:rush?-.36:Math.sin(scene.time*3)*.05+breath*.21;

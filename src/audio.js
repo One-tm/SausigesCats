@@ -33,8 +33,35 @@ const midiHz=midi=>440*2**((midi-69)/12);
 const effects={inhale:[38,41,45],bellLow:[48,55],bellHigh:[76,83],signal:[74,81,86],broadcast:[74,81,86,90,93],jump:[57,67],meow:[73,79,67],coin:[79,86],pickup:[67,74,81],paw:[51,38],hit:[52,64],magic:[48,64,76],dash:[69,52],hurt:[50,42],secret:[64,68,76],found:[67,72,76,84],gate:[55,60,67],checkpoint:[67,72],warn:[44,46],cleared:[60,64,67,72],phase:[45,52,57,69],victory:[67,72,76,79,84]};
 export class GameAudio{
   constructor(save){this.save=save;this.track='menu';this.beat=0;this.next=0;}
-  async init(){try{if(!this.ctx){this.ctx=new AudioContext();this.music=this.ctx.createGain();this.sfx=this.ctx.createGain();this.music.connect(this.ctx.destination);this.sfx.connect(this.ctx.destination);this.update();}if(this.ctx.state==='suspended')await this.ctx.resume();}catch{}}
-  update(){if(!this.ctx)return;this.music.gain.value=this.save.muted?0:this.save.music*.26;this.sfx.gain.value=this.save.muted?0:this.save.sfx*.30;}
+  async init(){try{if(!this.ctx){this.ctx=new AudioContext();this.music=this.ctx.createGain();this.music.gain.value=0;this.sfx=this.ctx.createGain();this.music.connect(this.ctx.destination);this.sfx.connect(this.ctx.destination);this.update();}if(this.ctx.state==='suspended')await this.ctx.resume();}catch{}}
+  setNarration(active){
+    if(this.narrating===active)return;
+    this.narrating=active;
+    this.update();
+  }
+  balanceDialogue(clip){
+    clip.onplaying=()=>{
+      if(!clip.paused&&clip.volume>0){
+        this.dialogue=clip;
+        this.update();
+      }
+    };
+    clip.onpause=clip.onended=clip.onerror=clip.onemptied=()=>{
+      if(this.dialogue===clip){
+        this.dialogue=null;
+        this.update();
+      }
+    };
+  }
+  update(){
+    if(!this.ctx)return;
+    const gain=this.music.gain;
+    const speaking=this.dialogue||this.narrating;
+    const level=this.save.muted?0:this.save.music*(speaking ? .09 : .26);
+    gain.cancelScheduledValues(this.ctx.currentTime);
+    gain.setTargetAtTime(level,this.ctx.currentTime,this.save.muted ? .005 : speaking ? .04 : .18);
+    this.sfx.gain.value=this.save.muted?0:this.save.sfx*.30;
+  }
   set(track){
     if(this.track===track)return;
     this.track=track;this.beat=0;this.next=this.ctx?.currentTime||0;

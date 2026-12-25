@@ -34,12 +34,86 @@ test('the note and correct action reveal the park passage; the chest unlocks the
   at(game.players[0],chest.x,chest.y);step(game,[{use:true}],delta);assert.deepEqual(game.save.secrets,[0]);assert.ok(game.save.unlocked.includes(2));
   run(game,.25);at(game.players[0],87);step(game,[{use:true}],delta);assert.equal(game.room,null);assert.equal(game.players[0],cat);
 });
-test('solo action opens the gate; co-op requires distinct players and supports revival',()=>{
-  const solo=createGame(defaultSave());at(solo.players[0],solo.layout.plates[0]);step(solo,[{use:true}],delta);assert.ok(solo.gate);
+test('a firefly must reach the lantern with its carrier, a fall lets a partner retry',()=>{
   const game=createGame(defaultSave(),2),[first,second]=game.players;
-  at(first,game.layout.plates[0]);step(game,[],delta);assert.equal(game.gate,false);
-  at(second,game.layout.plates[1]);step(game,[],delta);assert.ok(game.gate);
+  const {start,finish}=game.layout.firefly;
+  at(first,start.x,start.y);at(second,finish.x,finish.y);step(game,[],delta);
+  assert.equal(game.fireflyCarrier,0);assert.equal(game.gate,false);
+  at(first,550,660);step(game,[],delta);assert.equal(game.fireflyCarrier,null);
+  at(second,start.x,start.y);step(game,[],delta);assert.equal(game.fireflyCarrier,1);
+  at(second,finish.x,finish.y);step(game,[],delta);assert.ok(game.gate);
   at(second,first.x+35);second.hp=0;second.down=5;step(game,[{use:true},{}],delta);assert.equal(second.hp,5);
+});
+
+test('each district entrance requires platforming and is passable with the standard two jumps',()=>{
+  const routes=[
+    [180,320,505,695,795,974,1150,1440],
+    [320,516,670,962,1090,1310,1440],
+    [250,405,565,748,1052,886,1115,1440],
+    [290,566,777,967,1175,1440],
+    [200,318,484,646,831,1005,1150,1310,1440],
+    [160,280,478,620,914,1080,1240,1440],
+    [130,255,454,660,901,1078,1232,1440],
+    [230,500,680,850,1020,1169,1440],
+    [190,338,500,665,846,1008,1215,1440]
+  ];
+  for(const [index,path] of routes.entries()){
+    const game=createGame(defaultSave(),1,index),[cat]=game.players;
+    const launch=[320,1090,405,566,318,1240,901,500,338][index];
+    assert.ok(path.includes(launch));
+    for(const [position,x] of path.entries()){
+      for(let frame=0;frame<220;frame++){
+        const dx=x-cat.x;
+        if(Math.abs(dx)<6&&cat.grounded)break;
+        step(game,[{left:dx< -4,right:dx>4,jump:position>0&&(frame===0||frame===30),special:true,attack:true}],delta);
+      }
+      assert.ok(Math.abs(cat.x-x)<6&&cat.grounded,game.level.name+' → '+x);
+      if(x===launch){
+        const detour=structuredClone(game);
+        for(let frame=0;frame<100;frame++){
+          step(detour,[{left:detour.layout.artifact.x<launch-50&&frame<48,jump:frame===0||frame===30}],delta);
+        }
+        assert.deepEqual(detour.save.artifacts,[index],game.level.name);
+      }
+      if(game.layout.switches.some(node=>node.x===x))step(game,[{use:true}],delta);
+    }
+    assert.deepEqual(game.save.artifacts,[],game.level.name);
+    assert.ok(game.gate);assert.equal(game.checkpoint,1410);
+  }
+});
+test('artifacts are shared, survive reload and increase the heart cap every third district',()=>{
+  const save=loadSave({getItem:()=>'{"version":1}'});
+  for(const index of LEVELS.keys()){
+    const game=createGame(save,2,index,true),{artifact}=game.layout;
+    for(const cat of game.players)at(cat,artifact.x,artifact.y+26);
+    step(game,[],delta);
+    const expected=5+Math.floor((index+1)/3);
+    assert.equal(game.events.filter(event=>event.type==='artifact').length,1);
+    assert.ok(game.players.every(cat=>cat.hp===expected&&cat.maxHp===expected));
+    const replay=createGame(loadSave({getItem:()=>JSON.stringify(save)}),2,index,true);
+    at(replay.players[0],artifact.x,artifact.y+26);
+    step(replay,[],delta);
+    assert.ok(!replay.events.some(event=>event.type==='artifact'));
+    assert.ok(replay.players.every(cat=>cat.maxHp===expected));
+  }
+  const game=createGame(save,2,0),[first,second]=game.players;
+  second.hp=0;second.down=5;
+  step(game,[{use:true}],delta);
+  assert.equal(second.hp,8);
+  first.hp=7;game.beacons=2;
+  const beacon=game.layout.snacks.find(item=>item.beacon);
+  at(first,beacon.x,beacon.y+26);step(game,[],delta);
+  assert.equal(first.hp,8);assert.equal(second.hp,8);
+});
+test('each snack milestone heals, charges or extends protection for each living player',()=>{
+  const game=createGame(defaultSave(),2),[first,second]=game.players;
+  game.snacks=9;first.hp=4;
+  at(first,126);step(game,[],delta);
+  assert.equal(first.hp,5);assert.equal(second.sparks,1);
+  game.snacks=19;first.sparks=3;second.hp=0;second.down=5;
+  at(first,166);step(game,[],delta);
+  assert.ok(first.inv>3.9);assert.equal(second.hp,0);assert.equal(second.sparks,1);
+  assert.equal(game.events.filter(event=>event.type==='bonus').length,2);
 });
 test('co-op boost and checkpoint survive a fall',()=>{
   const game=createGame(defaultSave(),2),[first,second]=game.players;
@@ -58,24 +132,43 @@ const arenaCases=[
     }
   }],
   [1,'magnet',({game,cat,boss})=>{
-    for(const cell of boss.props){at(cat,cell.x-65,cell.y+34);cat.face=1;cat.special=0;run(game,.13,[{special:true}]);assert.ok(cell.done);}
+    for(const cell of boss.props){
+      for(const done of [false,true]){
+        at(cat,cell.x-65,cell.y+34);cat.face=1;cat.special=0;
+        run(game,.45,[{special:true}]);assert.equal(cell.done,done);
+      }
+    }
   }],
   [2,'feather',({game,cat,boss})=>{
-    for(let strike=0;strike<3;strike++){at(cat,boss.x,boss.y-58);cat.vy=220;step(game,[],delta);run(game,.2);}
+    for(let strike=0;strike<boss.max;strike++){
+      for(let frame=0;frame<400&&(boss.y<FLOOR-80||boss.attack===boss.lastStomp);frame++)step(game,[],delta);
+      at(cat,boss.x,boss.y-58);cat.vy=320;step(game,[],delta);
+      assert.equal(boss.hp,boss.max-strike-1);
+      at(cat,boss.x,boss.y-58);cat.vy=320;step(game,[],delta);
+      assert.equal(boss.hp,boss.max-strike-1);
+    }
   }],
   [3,'flood',({game,cat,boss})=>{
-    for(const valve of boss.props){at(cat,valve.x);step(game,[{use:true}],delta);run(game,.25);assert.ok(valve.done);}
+    for(const valve of boss.props){at(cat,valve.x);step(game,[{use:true}],delta);run(game,1.45);assert.ok(valve.done);}
   }],
   [4,'charge',({game,cat,boss})=>{
-    assert.ok(boss.charge);run(game,1.3);assert.ok(boss.props[0].done);
-    at(cat,3540);run(game,3.8);assert.ok(boss.props[1].done);
+    assert.ok(boss.charge);
+    for(const [index,post] of boss.props.entries()){
+      at(cat,post.x);run(game,index?2.74:1.3);
+      assert.ok(post.done);
+    }
   }],
   [5,'wisp',({game,cat,boss})=>{
-    at(cat,boss.props[0].x);step(game,[{use:true}],delta);assert.ok(boss.reveal>0);
-    for(let strike=0;strike<3;strike++){at(cat,boss.x-50);run(game,.35,[{attack:true}]);}
+    run(game,.33);
+    for(let round=0;round<3;round++){
+      at(cat,boss.props[round%2].x);step(game,[{use:true}],delta);assert.ok(boss.reveal>0);
+      for(let strike=0;strike<2;strike++){at(cat,boss.x-50);step(game,[{attack:true}],delta);run(game,.34);}
+      assert.equal(boss.hp,4-2*round);
+      if(!boss.dead)assert.ok(boss.lamp.done&&!boss.reveal);
+    }
   }],
   [8,'crownRay',({game,cat,boss})=>{
-    for(let strike=0;strike<10&&boss.phase===1;strike++){at(cat,boss.x-58);run(game,.35,[{attack:true}]);}
+    for(let strike=0;strike<14&&boss.phase===1;strike++){at(cat,boss.x-58);run(game,.35,[{attack:true}]);}
     assert.equal(boss.phase,2);assert.equal(game.save.win,false);
     run(game,1.7);at(cat,boss.x-50);step(game,[{attack:true}],delta);assert.equal(boss.hp,3);
     for(const rune of boss.props){at(cat,rune.x);step(game,[{use:true}],delta);run(game,.25);assert.ok(rune.done);}
@@ -99,7 +192,7 @@ test('ordinary enemies patrol every district and can be stomped or shot',()=>{
   assert.equal(walker.hp,0);assert.ok(cat.vy<0);assert.equal(game.snacks,1);
   at(cat,flier.x-47,flier.y+19);run(game,.10,[{special:true}]);assert.equal(flier.hp,0);
 });
-test('the park and bridge detours rejoin the second relay',()=>{
+test('the park and bridge detours rejoin the district challenge',()=>{
   for(const index of [0,4]){
     const game=createGame(defaultSave(),1,index,false,true),[streetCat]=game.players;
     at(streetCat,1600);step(game,[{use:true}],delta);
@@ -124,7 +217,7 @@ test('the park and bridge detours rejoin the second relay',()=>{
       }
     }
     assert.equal(game.room,null);assert.ok(game.branchCleared);assert.equal(streetCat.x,2390);
-    assert.deepEqual([...game.relays],[0]);assert.equal(game.snacks,5);
+    assert.deepEqual([...game.goals],[0,5].includes(game.index)?[0,1]:[0]);assert.equal(game.snacks,5);
   }
 });
 test('all eight vertical itineraries are playable with ordinary movement and inputs',()=>{
@@ -157,7 +250,7 @@ test('all eight vertical itineraries are playable with ordinary movement and inp
       walk(exit.x);tick({use:true});
       assert.equal(game.room?.layout.id??null,exit.next,`${layout.id}: selected exit reachable`);
     }
-    assert.ok(game.branchCleared);assert.equal(game.players[0].x,2390);assert.deepEqual([...game.relays],[0]);
+    assert.ok(game.branchCleared);assert.equal(game.players[0].x,2390);assert.deepEqual([...game.goals],[0,5].includes(game.index)?[0,1]:[0]);
   }
 });
 test('six hidden vaults require clues, unlock actions, and the room puzzle',()=>{
@@ -198,7 +291,7 @@ test('vertical checkpoints resume a chosen section, preserve the team and reject
   const [cat]=game.players;cat.x=960;cat.y=game.room.layout.bottom+5;
   step(game,[],delta);assert.equal(cat.x,flag.x);assert.equal(cat.y,flag.y);
   const {start}=game.room.layout;at(cat,start.x,start.y);cat.mo=0;step(game,[{use:true}],delta);
-  assert.equal(game.room,null);assert.equal(game.players,original);assert.equal(game.relays.size,0);
+  assert.equal(game.room,null);assert.equal(game.players,original);assert.equal(game.goals.size,0);
 });
 test('free exploration, skin-gated secrets, save round trip',()=>{
   const save=defaultSave();const game=createGame(save,2,8,true);
@@ -208,16 +301,21 @@ test('free exploration, skin-gated secrets, save round trip',()=>{
   const store=new Map();const storage={setItem:(key,value)=>store.set(key,value),getItem:key=>store.get(key)};
   assert.ok(persist(storage,save));assert.deepEqual(loadSave(storage),save);assert.deepEqual(loadSave(null),defaultSave());
 });
-test('circuit gate requires both persistent team relays and old saves start before it',()=>{
-  for(const count of [1,2])for(let index=0;index<LEVELS.length;index++){
-    const game=createGame(defaultSave(),count,index,false,true),[first,second=first]=game.players;
-    assert.equal(game.checkpoint,1410);assert.equal(game.relays.size,0);
+test('district challenges have unique rules, shared progress and compatible checkpoints',()=>{
+  assert.equal(new Set(LEVELS.map((_,i)=>districtLayout(i).circuit.kind)).size,9);
+  for(const count of [1,2])for(const index of LEVELS.keys()){
+    const game=createGame(defaultSave(),count,index,false,true),[first]=game.players;
+    assert.equal(game.checkpoint,1410);assert.equal(game.goals.size,0);
     at(first,2790);run(game,.3,[{right:true}]);assert.equal(first.x,2790);
-    at(first,2110);step(game,[{use:true}],delta);assert.equal(game.relays.size,1);
-    run(game,.3);at(second,2770);step(game,count===2?[{},{use:true}]:[{use:true}],delta);assert.equal(game.relays.size,2);
-    at(first,ARENA_FLAG);step(game,[],delta);assert.equal(game.checkpoint,ARENA_FLAG);
-    assert.equal(createGame(game.save,count,index,false,'arena').relays.size,2);
+    const restored=createGame(game.save,count,index,false,'arena');
+    assert.equal(restored.goals.size,game.layout.circuit.targets.length);
   }
+  const game=createGame(defaultSave(),2,1,false,true);
+  at(game.players[0],1780);step(game,[],delta);
+  assert.equal(game.goals.size,1);
+  at(game.players[0],1600);run(game,4.1);assert.equal(game.goals.size,0);
+  at(game.players[0],1780);at(game.players[1],2690);step(game,[],delta);
+  assert.equal(game.goals.size,2);
 });
 test('unstable ledges fall after warning and reform for both players',()=>{
   const game=createGame(defaultSave(),2,0,false,true),[cat]=game.players,ledge=game.layout.platforms.find(surface=>surface.crumble);
@@ -225,24 +323,50 @@ test('unstable ledges fall after warning and reform for both players',()=>{
   run(game,.6);assert.equal(crumbleState(game,ledge),'gone');assert.ok(cat.y>ledge.y);
   run(game,2.4);assert.equal(crumbleState(game,ledge),'solid');
 });
-test('all nine new routes can be crossed from the middle flag with ordinary input',()=>{
-  for(let index=0;index<LEVELS.length;index++){
-    const game=createGame(defaultSave(),1,index,false,true),[cat]=game.players;
-    function move(target,jumpAt=Infinity){
-      let firstJump=-Infinity;
-      for(let frame=0;frame<1000;frame++){
-        const distance=target-cat.x;
-        if(Math.abs(distance)<5&&cat.grounded)return;
-        const fromBank=cat.x>=jumpAt&&cat.grounded&&frame-firstJump>100;
-        if(fromBank)firstJump=frame;
-        step(game,[{right:distance>5,left:distance< -5,jump:fromBank||frame===firstJump+25,attack:true,special:true}],delta);
-      }
-      assert.fail(`Route ${index+1} cannot reach ${target}`);
+for(const index of LEVELS.keys())test('ordinary input clears '+districtLayout(index).circuit.name,()=>{
+  const game=createGame(defaultSave(),1,index,false,true),[cat]=game.players;
+  const tick=input=>step(game,[input],delta);
+  function move(x,action,limit=230){
+    for(let frame=0;frame<limit;frame++){
+      const dx=x-cat.x;
+      if(Math.abs(dx)<5&&cat.grounded)return;
+      tick({right:dx>4,left:dx< -4,...action(frame)});
     }
-    move(2110,1665);step(game,[{use:true}],delta);
-    move(2495,2120);move(2770,2500);step(game,[{use:true}],delta);
-    move(2910);assert.equal(game.checkpoint,ARENA_FLAG);assert.equal(game.relays.size,2);
+    assert.fail(`To ${x}: at ${cat.x},${cat.y} goals ${[...game.goals]}`);
   }
+  const walk=x=>move(x,()=>({}));
+  const leap=(x,second=30)=>move(x,f=>({jump:f===0||f===second}));
+  const rush=x=>move(x,f=>({jump:f===0,dash:f===27}));
+  const hold=x=>{for(let frame=0;frame<260;frame++)tick({left:cat.x>x,right:cat.x<x-3,attack:true});};
+  walk(1660);
+  switch(index){
+    case 0:
+      leap(1799);leap(1984);leap(2174);leap(2350);leap(2602);break;
+    case 1:
+      walk(1790);rush(2110);rush(2430);rush(2690);break;
+    case 2:
+      leap(1830);leap(1996);leap(2160);tick({attack:true});
+      leap(1996);tick({attack:true});leap(2320);tick({attack:true});leap(2520);break;
+    case 3:
+      walk(1920);hold(1920);leap(2130);leap(2260);leap(2450);hold(2450);leap(2710);hold(2710);break;
+    case 4:
+      rush(1910);leap(2130);leap(2340);walk(2450);rush(2620);break;
+    case 5:
+      for(const x of [1695,2010,2480]){
+        if(x===2480){leap(2390);walk(2440);}
+        move(x===2010?2180:x===2480?2620:1945,f=>({jump:f===35||f===70,attack:true}));
+      }
+      break;
+    case 6:
+      walk(1770);leap(1970);leap(2120);leap(2290);leap(2500);leap(2710);break;
+    case 7:
+      leap(1840);tick({special:true});leap(2000);run(game,.2);tick({special:true});
+      leap(2200);leap(2410);tick({special:true});leap(2590);break;
+    case 8:
+      leap(1818);tick({attack:true});leap(1980);leap(2180);tick({special:true});leap(2440);rush(2640);break;
+  }
+  assert.equal(game.goals.size,game.layout.circuit.targets.length,`Completed ${[...game.goals]}`);
+  leap(2820);walk(2910);assert.equal(game.checkpoint,ARENA_FLAG);
 });
 test('spring resets the jump budget and airborne dash requires a landing to recharge',()=>{
   const game=createGame(defaultSave(),1,2,false,true),[cat]=game.players;
@@ -263,11 +387,32 @@ test('all checkpoint spawn positions are outside hazards',()=>{
 });
 
 
+test('co-op valves share a pressure cycle, even for simultaneous actions',()=>{
+  const game=createGame(defaultSave(),2,3,false,'arena'),{players,boss}=game;
+  for(const player of players)at(player,boss.props[player.id].x);
+  run(game,1.4);step(game,[{use:true},{use:true}],delta);
+  assert.equal(boss.hp,4);
+  assert.ok(boss.props[0].done&&!boss.props[1].done);
+  const waves=game.shots.filter(shot=>shot.kind==='flood'&&shot.x===boss.props[0].x);
+  assert.deepEqual(waves.map(shot=>shot.vx),[-350,350]);
+  run(game,1.45);step(game,[{},{use:true}],delta);
+  assert.ok(boss.props[1].done);
+});
+
+test('team volleys cannot destroy an armored battery in a single burst',()=>{
+  const game=createGame(defaultSave(),2,1,false,'arena'),{players,boss}=game;
+  const cell=boss.props[0];
+  for(const player of players)at(player,cell.x-65);
+  run(game,1.4);run(game,.15,[{special:true},{special:true}]);
+  assert.equal(boss.hp,5);
+  assert.ok(!cell.done&&cell.readyAt>boss.clock);
+});
+
 test('museum evidence and a valid deduction are required for the factory exit',()=>{
   const save=defaultSave(),game=createGame(save,1,6,false,true),[cat]=game.players;
   at(cat,caseMarker(6));step(game,[{use:true}],delta);assert.deepEqual(save.evidence,[6]);
   at(cat,game.boss.props[0].x);run(game,1.4);
-  at(cat,game.boss.props[1].x);step(game,[{jump:true}],delta);run(game,.81);assert.equal(game.boss.hp,3);
+  at(cat,game.boss.props[1].x);step(game,[{jump:true}],delta);run(game,.81);assert.equal(game.boss.hp,5);
   for(const tile of game.boss.props){
     at(cat,tile.x);step(game,[{jump:true}],delta);run(game,.81);assert.equal(tile.done,true);
   }
@@ -404,13 +549,18 @@ for(const [chapter,level] of LEVELS.entries())test(`secret reward is earned: ${l
   if(layout.kind!=='climb')assert.equal(room.got,false);
   const indices=layout.kind==='scales'?[1,2,1,0]:layout.order||layout.nodes.map((_,index)=>index);
   for(const index of indices){
-    const point=layout.nodes[index];run(game,.33);
+    const point=layout.nodes[index];
+    if(layout.kind==='comets')at(explorer,180);
+    run(game,.4);
     if(layout.kind==='kitchen'){
       while(lidRaised(game.time+delta,index))step(game,[],delta);
       at(explorer,point.x,point.y);step(game,[{attack:true}],delta);assert.ok(!room.progress.includes(index));
       while(!lidRaised(game.time+delta,index)||explorer.hit>0)step(game,[],delta);
     }
-    at(explorer,point.x,point.y);step(game,[layout.kind==='collect'?{}:['break','kitchen'].includes(layout.kind)?{attack:true}:{use:true}],delta);
+    at(explorer,point.x,point.y);
+    const action=layout.actions?.[index]??({break:'attack',kitchen:'attack',comets:'dash'}[layout.kind]??'use');
+    step(game,[layout.kind==='collect'?{}:{[action]:true}],delta);
+    if(layout.kind==='forgery'&&index===0)assert.equal(room.ready,false);
     if(layout.kind==='scales'&&room.weight===6)assert.equal(room.ready,false);
   }
   run(game,.33);at(explorer,layout.chest.x,layout.chest.y);step(game,[{use:true}],delta);
@@ -502,7 +652,7 @@ test('radio choices persist for both players and return one act later',()=>{
 test('storm sprint, moon jump and weapons are independent in co-op',()=>{
   const save=defaultSave();
   save.skins=[12,13];
-  const game=createGame(save,2,0,true);
+  const game=createGame(save,2,1,true);
   const [storm,lynx]=game.players;
   run(game,.85,[{right:true}]);
   assert.equal(storm.sprint,1);
@@ -582,4 +732,8 @@ test('a late swing cannot reflect a spark',()=>{
   step(game,[],delta);
   assert.equal(cat.hp,4);
   assert.equal(cat.sparks,0);
+});
+
+test('each secret room has a distinct mechanic',()=>{
+  assert.equal(new Set(LEVELS.map((_,i)=>secretLayout(i).kind)).size,LEVELS.length);
 });

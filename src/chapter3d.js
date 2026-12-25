@@ -1,4 +1,4 @@
-import {PASSAGES,stepPassage} from './passages.js';
+import {PASSAGES,passageHint,stepPassage} from './passages.js';
 import {BRIDGE,isBridge,newBridge,bridgeSpawn,bridgeHint,bridgePlatforms,bridgeJump,moveBridgeFerry,bridgeHit,stepBridge} from './bridge.js';
 import {SEWER_POINTS,sewerHint,sewerFlow,stepSewer} from './sewer.js';
 import {squareHint,stepSquare} from './square.js';
@@ -79,8 +79,12 @@ export function marketMoth(time){
 const expanded=PASSAGES.map((part,i)=>{
   if(!part)return null;
   const base=NIGHT_DISTRICTS[i],end=part[2];
+  const width=[2.5,3.2,2.8,0,2.1,3.4,2.4,3.5,3.6][i];
+  const start=end*.46;
+  const ledges=base.depth?[{x:start+width/2,z:part[4]*-1,y:0,w:width+.2,d:1.6}]:[];
+  if(i===5||i===8)ledges.push({x:start+width/2,y:i===5?1:1.45,w:1.2});
   return {...base,name:part[0],length:end+2,spots:[],exit:{x:end,z:0},
-    gaps:[[end*.46,end*.46+2.1]],ledges:base.depth?[{x:end*.46+1.05,z:-3,y:0,w:2.3,d:1.6}]:[]};
+    gaps:[[start,start+width]],ledges};
 });
 const pumpHall={...NIGHT_DISTRICTS[3],length:64,spots:[],exit:{x:61,z:0},ledges:[]};
 const signalBridge={...NIGHT_DISTRICTS[4],...BRIDGE};
@@ -91,8 +95,10 @@ export function nightDistrict(scene){
   return scene.district===0&&!scene.free?marketQuay:NIGHT_DISTRICTS[scene.district];
 }
 function enterPassage(scene,stamps=0){
+  scene.focus=0;
+  scene.delivery=scene.district===2&&stamps===1?4:0;
   scene.passage=true;scene.stamps=stamps;scene.message='';scene.boss=null;scene.shots=[];
-  scene.players.forEach((p,i)=>Object.assign(p,{x:1+i*.5,z:0,y:0,vy:0,jumps:0,hurt:0,dashTime:0,grounded:true}));
+  scene.players.forEach((p,i)=>Object.assign(p,{x:1+i*.5,z:0,y:0,vy:0,jumps:0,hurt:0,dashTime:0,dashWait:0,shotWait:0,airDash:false,grounded:true}));
 }
 export function marketLine(scene){
   if(scene.district!==0||scene.free)return null;
@@ -168,7 +174,10 @@ export function nightCheckpoint(scene){
   }:undefined;
   return {echoes:[...scene.echoes],late,...(scene.passage?{passageFor:scene.district,stamps:scene.stamps}:{}),...(isBridge(scene)?{bridge:{stage:scene.bridge.stage,route:scene.bridge.route}}:{}),...(scene.district===3&&!scene.free?{pumpStage:scene.progress}:{}),...(scene.district===2&&!scene.free&&scene.ally?{squareStage:scene.progress}:{}),...(scene.district===1&&!scene.free&&scene.metro.stage?{metroStage:scene.metro.stage}:{}),...(scene.district===0&&!scene.free&&scene.progress>=6?{marketStage:scene.progress}:{}),district:scene.ending?8:scene.district,ally:scene.ally,secrets:scene.secrets,ending:scene.ending};}
 export function nightCanExit(scene){if(scene.passage)return scene.stamps===2;if(isBridge(scene))return scene.bridge.stage===4;return scene.trial?scene.trial.found===scene.trial.route.length:scene.free||(!scene.boss?.hp&&(scene.district===0?scene.progress===7:scene.district===1?scene.metro.stage===2:scene.district===2?scene.progress===4:scene.district===3?scene.progress===6:scene.district!==8&&scene.progress===NIGHT_DISTRICTS[scene.district].spots.length));}
-export function nightSpokenHint(scene){return scene.boss?.hp?scene.boss.tag:nightHint(scene);}
+export function nightSpokenHint(scene){
+  if(scene.passage)return passageHint(scene,false);
+  return scene.boss?.hp?scene.boss.tag:nightHint(scene);
+}
 function nightMarketHint(scene){
   if(scene.progress===0)return NIGHT_STORY[0][0];
   if(scene.progress===1){
@@ -185,7 +194,7 @@ function nightMarketHint(scene){
   return 'Огни зажглись! Идите к часовой башне. Под часами — вход в метро.';
 }
 export function nightHint(scene){
-  if(scene.passage)return scene.stamps===2?'Путь открыт. Соберитесь у арки и нажмите «Действие».':`${PASSAGES[scene.district][1]} · ${scene.stamps}/2. Коснитесь золотой метки. Впереди разрыв настила.`;
+  if(scene.passage)return passageHint(scene);
   if(isBridge(scene))return bridgeHint(scene);
   if(scene.district===3&&!scene.free)return sewerHint(scene);
   if(scene.trial)return scene.trial.finished?'Финиш! Попробуйте побить свой рекорд.':nightCanExit(scene)?'Все светлячки собраны! Доберитесь до арки финиша.':'Соберите светлячков на маршруте. Рывок работает и в воздухе.';
@@ -394,7 +403,7 @@ export function stepNight(scene,inputs,delta){
     return false;
   }
   if(scene.passage){
-    if(stepPassage(scene))return true;
+    if(stepPassage(scene,inputs,delta))return true;
     if(scene.stamps===2&&scene.players.every(p=>nightNear(p,district.exit))&&interacts(district.exit)){
       if(scene.district===8){scene.modal='ending';return false;}
       Object.assign(scene,newNight(scene.players.length,{...nightCheckpoint(scene),district:scene.district+1}));return true;

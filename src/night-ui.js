@@ -8,7 +8,7 @@ import {MARKET_DIALOGUE} from "./market-dialogue.js";
 import {lateLine,marketLine,NIGHT_DISTRICTS,newNight,newNightTrial,nightCanExit,nightCheckpoint,nightChoose,nightHint,nightSpokenHint,stepNight} from './chapter3d.js';
 import {NIGHT_MYSTERY,NIGHT_CACHES,NIGHT_COSTUMES,NIGHT_TRIALS} from './night-campaign.js';
 import {makeNightRenderer} from './night-render.js';
-import {makeNightVoice} from './night-voice.js';
+import {makeNightVoice,dialogueChannel} from './night-voice.js';
 import {assignPads,mapPad,readPads} from './gamepad.js';
 
 const NIGHT_SAVE='sausage-cats-night-v1';
@@ -20,6 +20,41 @@ const NIGHT_BUTTONS={left:'Влево',right:'Вправо',up:'В глубин�
 const nightKeyName=code=>({ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Space:'Пробел'}[code]||code.replace(/^Key|^Digit/,''));
 const nightKeyAllowed=code=>/^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Space)$/.test(code);
 
+// Follow the rendered rows, including wrapped grids and disabled costumes.
+export function navigateMenu(event,scope,first){
+  if(event.defaultPrevented||event.altKey||event.metaKey||event.ctrlKey)return;
+  const options=Array.from(scope.querySelectorAll('button:enabled,input:enabled,summary')).filter(node=>node.getClientRects().length);
+  if(!options.length)return;
+  const index=options.indexOf(document.activeElement);
+  const current=options[index];
+  if(event.key==='Enter'){
+    if(!current){
+      event.preventDefault();
+      (first||options[0]).click();
+    }
+    return;
+  }
+  if(!event.key.startsWith('Arrow'))return;
+  const horizontal=event.key==='ArrowRight'||event.key==='ArrowLeft';
+  if(horizontal&&current?.type==='range')return;
+  event.preventDefault();
+  if(!current){(first||options[0]).focus();return;}
+  const direction=event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:1;
+  let next=options[(index+direction+options.length)%options.length];
+  if(!horizontal){
+    const origin=current.getBoundingClientRect();
+    let best=Infinity;
+    for(const node of options){
+      const rect=node.getBoundingClientRect();
+      const distance=direction*(rect.top-origin.top);
+      if(distance<Math.min(rect.height,origin.height)*.5)continue;
+      const score=distance+Math.abs(rect.left+rect.width/2-origin.left-origin.width/2)*.32;
+      if(score<best){best=score;next=node;}
+    }
+  }
+  next.focus();
+}
+
 export function wireNight(audio){
   const find=id=>document.getElementById(id), menu=find('menu'), shell=find('night'), canvas=find('night-world'), launcher=find('night-launch');
   const setup=find('night-setup'), title=find('night-title'), hint=find('night-hint'), touchControls=find('night-touch'), status=find('night-status'), resume=find('night-resume');
@@ -27,12 +62,14 @@ export function wireNight(audio){
   const wardrobe=find('night-wardrobe'), trials=find('night-trials'), voiceButton=find('night-voice'), voiceStatus=find('night-voice-status');
   const stats=find('night-stats'), modeLabel=find('night-mode-label');
   const cast=document.createElement('audio');
+
   cast.id='night-dialogue-audio';cast.preload='auto';shell.append(cast);
   const subtitle=document.createElement('p');subtitle.id='night-subtitle';
   hint.before(subtitle);
   const lines={...LATE_AUDIO,...MARKET_DIALOGUE,...METRO_LINES,...SQUARE_LINES,...SEWER_LINES,...BRIDGE_LINES};
   const lineKey=s=>s.passage?null:lateLine(s)||bridgeLine(s)||sewerLine(s)||squareLine(s)||metroLine(s)||marketLine(s);
   const narrator=makeNightVoice(window.speechSynthesis,window.SpeechSynthesisUtterance);
+  const channel=dialogueChannel(audio,cast,narrator);
   const held=new Set(), queued=[new Set(),new Set()], pointers=[new Map(),new Map()];
   let renderer,scene,slots=[null,null],previous=[{},{}],panelId='',rebinding=null;
   let keys=NIGHT_KEYS.map(key=>({...key})), looks=[0,1], voiceMode='cartoon', lastLine='', voiceArmed=false, records={}, trialCount=1;
@@ -65,22 +102,30 @@ export function wireNight(audio){
   const clear=()=>{held.clear();queued.forEach(set=>set.clear());pointers.forEach(map=>map.clear());};
   const showKeys=()=>{find('night-keyline').textContent=keys.map((key,index)=>`${index+1}P: ${[key.left,key.right,key.up,key.down].map(nightKeyName).join('/')} · ${nightKeyName(key.jump)} прыжок · ${nightKeyName(key.use)} действие · ${nightKeyName(key.attack)} лапка · ${nightKeyName(key.shoot)} выстрел · ${nightKeyName(key.dash)} рывок`).join(' | ')+' | Геймпад: A / B / X / Y / RB';};
   const voiceLabel=()=>{voiceButton.textContent='Голос: '+({cartoon:'персонажи',speech:'русская речь',off:'выкл.'})[voiceMode];voiceStatus.textContent=voiceMode==='speech'&&!narrator.available()?'Локальный русский голос не найден. Подсказки остаются на экране.':'';};
-  const speechText=()=>scene?.modal?`${find('night-question').textContent}. ${Array.from(options.querySelectorAll('button'),button=>button.textContent).join('. ')}. ${scene.message}`:scene?nightSpokenHint(scene):'';
-  const speak=(repeat=false)=>{if(!voiceArmed||voiceMode==='off')return;
-    const key=scene&&lineKey(scene);
-    if(key&&voiceMode==='cartoon'){
-      cast.volume=audio.save.muted?0:audio.save.sfx;
-      if(key!==lastLine||repeat){
-        lastLine=key;cast.src=lines[key].clip;
-        cast.play().catch(()=>{});
-      }
+  function speak(repeat=false){
+    if(!voiceArmed||voiceMode==='off'||!scene)return;
+    const modal=scene.modal;
+    const key=modal?null:lineKey(scene);
+    const line=modal?null:nightSpokenHint(scene);
+    const state=modal?[modal,scene.theory,scene.message].join('|'):[key,line].join('|');
+    if(!repeat&&state===lastLine)return;
+    lastLine=state;
+    if(modal){
+      channel.play([scene.message,find('night-question').textContent,...Array.from(options.querySelectorAll('button'),button=>button.textContent)]);
       return;
     }
-    if(!cast.paused)cast.pause();
-    const line=speechText();
-    if(voiceMode==='speech')narrator.say(line,{repeat});
-    else if(line&&(repeat||lastLine!==line)&&audio.cartoonVoice(line))lastLine=line;
-  };
+    const recorded=lines[key];
+    const queue=[];
+    if(recorded&&voiceMode==='cartoon'){
+      queue.push({clip:recorded.clip,text:recorded.line,actor:recorded.actor});
+    }
+    if(!recorded||voiceMode==='speech'||scene.message||scene.echoUntil>scene.time||scene.district>=5&&!scene.boss?.hp){
+      queue.push(line);
+    }else if(!scene.boss?.hp&&hint.textContent&&!hint.textContent.includes(recorded.line)){
+      queue.push(hint.textContent);
+    }
+    channel.play(queue);
+  }
   const actionButton=(label,select)=>{const button=document.createElement('button');button.type='button';button.className='action-button';button.textContent=label;button.onclick=select;return button;};
   function showChoices(){
     const id=scene?.modal?`${scene.modal}:${scene.theory}`:'';
@@ -107,6 +152,7 @@ export function wireNight(audio){
     }
     if(choice==='map'&&scene.secrets.length){
       const notes=document.createElement('details'), summary=document.createElement('summary');summary.textContent=`Записки Хранителя: ${scene.secrets.length} из ${NIGHT_CACHES.length}`;notes.append(summary);
+      notes.ontoggle=()=>{if(notes.open&&voiceMode!=='off')channel.play(scene.secrets.map(index=>NIGHT_CACHES[index].text));};
       for(const index of scene.secrets){const note=document.createElement('p');note.textContent=NIGHT_CACHES[index].text;notes.append(note);}
       options.append(notes);
     }
@@ -120,7 +166,7 @@ export function wireNight(audio){
     const exit=scene.players.length===2?' Оба котика должны подойти к выходу; действие нажимает один.':'';
     const marketInstructions={arrival:'Узнайте, куда уходит свет. У дальнего ряда откройте ящик.',chase:'Догоните вагонетку по рельсам.',cart:'Осмотрите груз у первой арки.',lever:'Держи «Действие» у рычага, пока Искра включает фонарь.',beam:'Шустрик, нажми «Действие» у рычага.'};
     const text=((!scene.passage&&marketInstructions[marketLine(scene)])||nightHint(scene))+(scene.players.length===2&&!scene.free&&nightCanExit(scene)?exit:'');
-    const dialogue=lines[lineKey(scene)];
+    const dialogue=scene.modal?null:lines[lineKey(scene)];
     const caption=dialogue?`${dialogue.actor}: «${dialogue.line}»`:'';
     if(subtitle.textContent!==caption)subtitle.textContent=caption;
     subtitle.hidden=!caption;
@@ -140,8 +186,8 @@ export function wireNight(audio){
     if(stats.textContent!==display)stats.textContent=display;
     mapButton.hidden=!scene.free||!!scene.trial;showChoices();speak();
   };
-  const showMenu=()=>{scene=null;rebinding=null;cast.pause();subtitle.hidden=true;narrator.stop();audio.stopVoice();lastLine='';showChoices();clear();shell.hidden=true;menu.hidden=false;launcher.focus();};
-  const showSetup=()=>{scene=null;clear();showChoices();shell.dataset.screen='setup';setup.hidden=false;canvas.hidden=true;touchControls.hidden=true;mapButton.hidden=true;bindings.hidden=true;wardrobe.hidden=true;trials.hidden=true;title.textContent='Город, который погас';modeLabel.textContent='НОЧНАЯ СМЕНА / 3D';stats.textContent='';hint.textContent='Девять районов · один или два игрока';resume.hidden=!read();showKeys();voiceLabel();find('night-solo').focus();};
+  const showMenu=()=>{scene=null;rebinding=null;channel.stop();subtitle.hidden=true;audio.stopVoice();lastLine='';showChoices();clear();shell.hidden=true;menu.hidden=false;launcher.focus();};
+  const showSetup=()=>{channel.stop();lastLine='';scene=null;clear();showChoices();shell.dataset.screen='setup';setup.hidden=false;canvas.hidden=true;touchControls.hidden=true;mapButton.hidden=true;bindings.hidden=true;wardrobe.hidden=true;trials.hidden=true;title.textContent='Город, который погас';modeLabel.textContent='НОЧНАЯ СМЕНА / 3D';stats.textContent='';hint.textContent='Девять районов · один или два игрока';resume.hidden=!read();showKeys();voiceLabel();find('night-solo').focus();};
   function makeControls(count){
     touchControls.replaceChildren();
     for(let index=0;index<count;index++){
@@ -179,7 +225,7 @@ export function wireNight(audio){
   resume.onclick=()=>{const saved=read();if(saved)begin(saved.count,saved);};
   find('night-back').onclick=showMenu;
   find('night-race').onclick=()=>{if(trials.hidden)showTrials();else trials.hidden=true;};
-  voiceButton.onclick=()=>{cast.pause();voiceArmed=true;voiceMode=({cartoon:'speech',speech:'off',off:'cartoon'})[voiceMode];narrator.stop();audio.stopVoice();saveProfile();voiceLabel();speak(true);};
+  voiceButton.onclick=()=>{channel.stop();voiceArmed=true;voiceMode=({cartoon:'speech',speech:'off',off:'cartoon'})[voiceMode];audio.stopVoice();saveProfile();voiceLabel();speak(true);};
   find('night-repeat').onclick=()=>{voiceArmed=true;if(voiceMode==='off'){voiceMode='cartoon';saveProfile();}voiceLabel();speak(true);};
   window.speechSynthesis?.addEventListener('voiceschanged',()=>{voiceLabel();speak();});
   find('night-dress').onclick=()=>{
@@ -195,6 +241,7 @@ export function wireNight(audio){
         if(costume.info){
           const power=document.createElement('small');
           power.textContent=costume.info;
+          button.title=costume.info;
           button.append(power);
         }
         button.prepend(portrait);button.setAttribute('aria-pressed',String(looks[player]===look));grid.append(button);
@@ -224,9 +271,20 @@ export function wireNight(audio){
     }
     if(event.code==='Escape'){
       event.preventDefault();
+      if(!scene){
+        for(const [panel,trigger] of [[bindings,'night-config'],[wardrobe,'night-dress'],[trials,'night-race']]){
+          if(panel.hidden)continue;
+          panel.hidden=true;
+          find(trigger).focus();
+          return;
+        }
+      }
       if(scene?.modal==='map'){scene.modal=null;sync();}else showMenu();return;
     }
-    if(!scene||scene.modal)return;
+    if(!scene||scene.modal){
+      navigateMenu(event,scene?choicePanel:shell,scene?options.querySelector('button'):find('night-solo'));
+      return;
+    }
     keys.forEach((key,index)=>{
       const action=Object.keys(key).find(name=>key[name]===event.code);if(!action||index>=scene.players.length)return;
       event.preventDefault();if(!held.has(event.code))queued[index].add(action);held.add(event.code);

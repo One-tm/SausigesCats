@@ -12,7 +12,15 @@ const place=(player,x,z)=>Object.assign(player,{x,z,y:0,vy:0,jumps:0});
 function finishPassage(scene){
   assert.ok(scene.passage);
   for(const mark of passageMarks(scene)){
-    place(scene.players[0],mark.x,mark.z);stepNight(scene,[],delta);
+    const cat=scene.players[0];
+    const shoot=scene.district===7||scene.district===1&&scene.stamps===1;
+    place(cat,mark.x-(shoot?2:0),mark.z);
+    cat.face=1;
+    if(scene.district===8||scene.district===0&&scene.stamps){
+      cat.y=1;cat.vy=scene.stamps?-3:3;
+    }
+    stepNight(scene,[{use:true,attack:true,shoot,dash:scene.district===5}],delta);
+    for(let i=0;i<130;i++)stepNight(scene,[],delta);
   }
   const exit=nightDistrict(scene).exit;
   for(const cat of scene.players)place(cat,exit.x,exit.z);
@@ -457,4 +465,20 @@ test('all twelve echoes unlock the additional farewell in either ending',()=>{
     assert.match(nightHint(scene),/Заря выходит/);
     assert.deepEqual(nightEchoes(newNightTrial(1,5)),[]);
   }
+});
+
+test('courier deadline resets both players and the prism needs uninterrupted focus',()=>{
+  const courier=newNight(2,{district:2,passageFor:2});
+  place(courier.players[0],7.68,3);
+  stepNight(courier,[],delta);
+  assert.equal(courier.stamps,1);
+  place(courier.players[0],10,0);
+  for(let i=0;i<490;i++)stepNight(courier,[],delta);
+  assert.equal(courier.stamps,0);
+  const optics=newNight(1,{district:6,passageFor:6});
+  place(optics.players[0],6.4,-3);
+  for(let i=0;i<90;i++)stepNight(optics,[],delta);
+  stepNight(optics,[{right:true}],delta);
+  for(let i=0;i<60;i++)stepNight(optics,[],delta);
+  assert.equal(optics.stamps,0);
 });

@@ -148,10 +148,85 @@ const bossSilhouettes={
     bossOrb(ctx,5,-68,9,magic);
   }
 };
-export function paintArenaBoss(ctx,boss,time){
-  const facing=boss.charge?.direction>0?-1:1;
+const rivalSheet=new Image();
+rivalSheet.src='img/rivals.png';
+// Atlas rectangle, arena height, head pivot and wrist height in normalized space.
+const rivalFrames={
+  arc:[0,0,414,402,137,.43,.42,.61],
+  beam:[418,0,416,401,133,.34,.49,.72],
+  rain:[836,0,418,407,143,.32,.38,.59],
+  wave:[0,418,418,381,128,.38,.42,.79],
+  slam:[422,406,409,397,139,.34,.42,.58],
+  ghost:[834,413,420,399,139,.31,.38,.56],
+  mosaic:[0,810,418,439,151,.37,.38,.69],
+  basket:[422,803,388,451,150,.25,.35,.55],
+  king:[811,815,443,439,192,.27,.39,.78]
+};
+
+// Each right triangle maps two perpendicular texture axes onto the posed mesh.
+function rivalTriangle(ctx,frame,corner,horizontal,vertical){
+  const [left,top,w,h]=frame;
+  const dx=horizontal.u-corner.u,dy=vertical.v-corner.v;
+  ctx.save();
+  ctx.translate(corner.x,corner.y);
+  ctx.transform((horizontal.x-corner.x)/dx,(horizontal.y-corner.y)/dx,
+    (vertical.x-corner.x)/dy,(vertical.y-corner.y)/dy,0,0);
+  ctx.translate(-corner.u,-corner.v);
+  // Slightly overlap interior edges to avoid light seams at fractional zoom.
+  const sx=Math.sign(dx)*.006,sy=Math.sign(dy)*.006;
+  ctx.beginPath();
+  ctx.moveTo(corner.u-sx,corner.v-sy);
+  ctx.lineTo(horizontal.u+sx*2,corner.v-sy);
+  ctx.lineTo(corner.u-sx,vertical.v+sy*2);
+  ctx.closePath();
+  ctx.clip();
+  ctx.drawImage(rivalSheet,left,top,w,h,0,0,1,1);
+  ctx.restore();
+}
+
+function poseRival(ctx,boss,time,target){
+  const frame=rivalFrames[boss.pattern];
+  const [, ,w,h,height,neckX,neckY,wrist]=frame;
+  const width=height*w/h;
+  const walk=Math.sin(time*(boss.charge?16:5));
+  const breath=Math.sin(time*3.4);
+  const attackAge=time-(boss.attackTime??-1);
+  const thrust=attackAge<.62?Math.sin(Math.PI*attackAge/.62)**2:0;
+  const look=target?Math.atan2(boss.y-height*.68-target.y+32,Math.abs(boss.x-target.x)+50):0;
+  const turn=Math.max(-.24,Math.min(.24,look*.45))+.03*breath;
+  const hover=boss.pattern==='ghost'?Math.sin(time*4)*7:boss.pattern==='basket'?-Math.abs(walk)*6:0;
+  const stride=boss.charge?11:3;
+  function vertex(u,v){
+    const side=2*u-1;
+    const head=Math.max(0,1-Math.max(0,v-neckY+.08)*6-Math.max(0,u-neckX-.22)*5);
+    const arm=Math.max(0,1-Math.abs(v-wrist)*4.5)*Math.min(1,Math.abs(side)*1.8);
+    const leg=Math.max(0,(v-.8)*5)*side;
+    const swing=walk*leg;
+    const tilt=turn*head;
+    const lean=(1-v)*(-thrust*10+boss.flash*24);
+    const x=(u-.5)*width-(v-neckY)*height*tilt+lean+stride*swing;
+    const y=(v-1)*(height+breath*2)+(u-neckX)*width*tilt+hover-Math.max(0,swing)*stride;
+    return {u,v,x:x-arm*(thrust*(side<0?22:9)+walk*side*3),
+      y:y+arm*(walk*side*6-thrust*(6+look*9))};
+  }
+  const columns=[0,.22,.5,.77,1];
+  const rows=[0,neckY-.12,neckY,wrist,(1+wrist)/2,1];
+  let previous;
+  for(const v of rows){
+    const current=columns.map(u=>vertex(u,v));
+    if(previous)for(let i=1;i<columns.length;i++){
+      rivalTriangle(ctx,frame,previous[i-1],previous[i],current[i-1]);
+      rivalTriangle(ctx,frame,current[i],current[i-1],previous[i]);
+    }
+    previous=current;
+  }
+}
+
+export function paintArenaBoss(ctx,boss,time,target){
+  const facing=(boss.charge?.direction??(target?.x-boss.x))>0?-1:1;
   const scale=boss.pattern==='king'&&boss.phase===2?1.2:1;
   ctx.save();ctx.translate(boss.x,boss.y);ctx.scale(facing*scale,scale);
-  bossSilhouettes[boss.pattern](ctx,time,boss);
+  if(rivalSheet.naturalWidth)poseRival(ctx,boss,time,target);
+  else bossSilhouettes[boss.pattern](ctx,time,boss);
   ctx.restore();
 }

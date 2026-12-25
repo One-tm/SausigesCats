@@ -3,13 +3,13 @@ import {ARENA_OFFSET,FLOOR} from './data.js';
 const arenaCenter=1840+ARENA_OFFSET;
 const arenaNear=(first,second,range)=>Math.abs(first-second)<range;
 const patrols=[
-  [['walker',490],['flier',1575],['courier',2440]],
-  [['sentry',625],['walker',1065],['sentry',2480]],
+  [['walker',1210],['flier',1575],['courier',2440]],
+  [['sentry',625],['walker',1018],['sentry',2480]],
   [['flier',680],['sentry',1560],['flier',2450]],
   [['walker',820],['flier',1290],['walker',2415]],
-  [['flier',710],['walker',1140],['flier',2440]],
-  [['flier',647],['sentry',1200],['flier',2440]],
-  [['sentry',580],['walker',1050],['sentry',2840]],
+  [['flier',710],['walker',1290],['flier',2440]],
+  [['flier',647],['sentry',1120],['flier',2440]],
+  [['sentry',522],['walker',1090],['sentry',2840]],
   [['walker',740],['sentry',1180],['walker',2460]],
   [['flier',740],['walker',1290],['sentry',2440]]
 ];
@@ -65,20 +65,26 @@ export function updatePatrols(game,delta,hurt){
 }
 
 const arenaPatterns={
-  arc:{hp:3,interval:2.1,hint:'Отбейте три горячих пирожка лапкой.'},
-  beam:{hp:3,interval:2.2,hint:'Магией разбейте три батареи. Средняя висит над полом.'},
-  rain:{hp:3,interval:3.1,hint:'Приземлитесь сверху на Голубя, когда он ныряет.'},
-  wave:{hp:3,interval:2.4,hint:'Откройте три заслонки кнопкой «Действие». Перепрыгивайте волны.'},
-  slam:{hp:2,interval:3.5,hint:'Встаньте за подпоркой. Выманите Бульдога и отскочите.'},
-  ghost:{hp:3,interval:2.0,hint:'Зажгите фонарь кнопкой «Действие» и бейте проявившегося Призрака.'},
-  mosaic:{hp:3,interval:3.2,hint:'Прыгните на мигающую плитку.'},
+  arc:{hp:5,interval:1.82,hint:'Верните пять пирожков лапкой. Берегитесь струй пара!'},
+  beam:{hp:6,interval:1.9,hint:'Дважды попадите магией в каждую батарею. Средняя висит над полом.'},
+  rain:{hp:5,interval:2.7,hint:'Прыгайте Голубю на спину. Один удар за каждый нырок!'},
+  wave:{hp:5,interval:2.05,hint:'Откройте пять заслонок кнопкой «Действие». Перепрыгивайте волны.'},
+  slam:{hp:4,interval:2.74,hint:'Заманите Бульдога за четыре подпорки. Перепрыгните разбег.'},
+  ghost:{hp:6,interval:1.72,hint:'Зажгите фонарь кнопкой «Действие». После двух ударов смените фонарь.'},
+  mosaic:{hp:5,interval:2.56,hint:'Прыгните на мигающую плитку. Уходите от падающих осколков.'},
   basket:{hp:3,hint:'Подберите мяч кнопкой «Действие».'},
-  king:{hp:76,interval:2.25,hint:'Уклоняйтесь от лучей и бейте Хранителя лапкой или магией.'}
+  king:{hp:106,interval:1.92,hint:'Уклоняйтесь от лучей и бейте Хранителя лапкой или магией.'}
 };
 export function createArenaFight(pattern){
   const {hp}=arenaPatterns[pattern];
   const make=(kind,positions,heights=[])=>positions.map((x,index)=>({kind,x,y:heights[index]??FLOOR,done:false}));
-  const props={beam:make('cell',[3040,3220,3490],[FLOOR-28,FLOOR-100,FLOOR-28]),wave:make('valve',[3060,3250,3470]),slam:make('post',[3060,3490]),ghost:make('lamp',[3035,3480]),mosaic:make('tile',[3070,3460,3265])};
+  const props={
+    beam:make('cell',[3040,3220,3490],[FLOOR-28,FLOOR-100,FLOOR-28]),
+    wave:make('valve',[3010,3130,3250,3370,3490]),
+    slam:make('post',[3170,3380,3050,3500]),
+    ghost:make('lamp',[3035,3480]),
+    mosaic:make('tile',[3070,3460,3265,3165,3365])
+  };
   return {pattern,x:pattern==='basket'?3460:arenaCenter,y:FLOOR,hp,max:hp,props:props[pattern]||[],phase:1,clock:0,attack:0,flash:0,intro:0,active:false,dead:false,reveal:0,charge:null,
     ...(pattern==='basket'?{ball:null,serve:.48,hoopClock:0}:{})};
 }
@@ -92,18 +98,20 @@ export function arenaHint(boss){
   if(boss.pattern==='mosaic')return `${arenaPatterns.mosaic.hint} · ${boss.max-boss.hp}/${boss.max}`;
   if(boss.pattern==='king'&&boss.phase===2)return `Погасите руны кнопкой «Действие» · ${boss.max-boss.hp}/${boss.max}`;
   if(boss.pattern==='ghost'&&boss.reveal>0)return 'Призрак проявился · атакуйте, пока горит фонарь!';
-  if(boss.pattern==='beam'&&boss.hp<3)return 'Верните искры лапкой в батареи. Следите за вторым магнитом!';
-  if(boss.pattern==='wave'&&boss.hp<3)return 'Прыгайте дважды над волнами и открывайте заслонки.';
+  if(boss.pattern==='ghost'&&boss.lamp?.done)return boss.lamp.x<arenaCenter?'Зажгите правый фонарь!':'Зажгите левый фонарь!';
+  if(boss.pattern==='beam'&&boss.hp<boss.max)return 'Батареи выдерживают два попадания. Отбейте искры лапкой!';
+  if(boss.pattern==='wave'&&boss.pressureUntil>boss.clock)return 'Сброс давления! Перепрыгните волну из открытой заслонки.';
+  if(boss.pattern==='wave'&&boss.hp<3)return 'Волна вернётся с края арены. Откройте оставшиеся заслонки.';
   if(boss.pattern==='rain'&&boss.hp<3)return 'Отбейте порыв лапкой и прыгните на спину Голубя.';
   if(boss.pattern==='king'&&boss.hp<=boss.max/2)return 'Лучи с обеих сторон! Отбейте их лапкой в Хранителя.';
-  if(boss.pattern==='slam'&&boss.hp===1)return 'Спрячьтесь за второй подпоркой и перепрыгните ударную волну!';
+  if(boss.pattern==='slam'&&boss.hp===1)return 'Спрячьтесь за последней подпоркой и перепрыгните ударную волну!';
   if(boss.charge)return 'Бульдог разбегается · уйдите с линии!';
   return arenaPatterns[boss.pattern].hint;
 }
 const basketFlight=.45;
 export function basketRim(boss,ahead=0){
   const time=boss.hoopClock+Math.max(0,ahead-boss.reveal);
-  return {x:3260+Math.sin(time*1.6)*(boss.hp===1?121:0),y:FLOOR-({3:68,2:131,1:211}[boss.hp]??68)};
+  return {x:3260+Math.sin(time*2.35)*(boss.hp===1?121:0),y:FLOOR-({3:68,2:131,1:211}[boss.hp]??68)};
 }
 function updateBasket(game,boss,targets,delta,hit){
   if(!boss.reveal)boss.hoopClock+=delta;
@@ -111,7 +119,12 @@ function updateBasket(game,boss,targets,delta,hit){
   if(!ball){
     if((boss.serve-=delta)>0||!targets.length)return;
     const target=targets[boss.attack++%targets.length];
+    boss.attackTime=game.time;
     boss.ball={x:boss.x-28,y:FLOOR-76,vx:(Math.min(3500,Math.max(3000,target.x))-boss.x+28)/1.18,vy:-240};
+    if(boss.hp<3&&!boss.reveal){
+      combatShot(game,'scannerWave',boss.x,FLOOR-19,-425,0,1.98);
+      game.events.push({type:'warn'});
+    }
     return;
   }
   if(ball.owner!=null){
@@ -127,7 +140,7 @@ function updateBasket(game,boss,targets,delta,hit){
     if(ball.shot.time>1e-8)return;
     boss.ball=null;boss.serve=.73;
     if(ball.shot.kind==='boss'){
-      boss.reveal=7;game.events.push({type:'gate',text:boss.hp===1?'Корзина на время остановилась.':'Кенгуру поймала мяч и подаст его снова.'});
+      boss.reveal=9;game.events.push({type:'gate',text:boss.hp===1?'Корзина на время остановилась.':'Кенгуру поймала мяч и подаст его снова.'});
     }else if(Math.abs(ball.x-basketRim(boss).x)<=24){
       hit(game,boss,1);
       if(!boss.dead)game.events.push({type:'coach',voice:boss.hp===2?'basketJump':'basketDouble'});
@@ -146,43 +159,50 @@ function basketThrow(boss,player,kind,destination){
   boss.ball={x,y,vx:(destination.x-x)/basketFlight,vy:(destination.y-y)/basketFlight-450*basketFlight,shot:{kind,time:basketFlight}};
 }
 function arenaAttack(game,boss,target){
+  boss.attackTime=game.time;
   const direction=Math.sign(target.x-boss.x)||-1;
   const {x}=boss;
   if(boss.pattern==='arc'){
-    combatShot(game,'pastry',x,FLOOR-30,direction*285,0,.55);
-    if(boss.hp<3)combatShot(game,'steam',x,FLOOR-16,direction*315,0,1.14);
-    if(boss.hp!==2)combatShot(game,'steam',x,FLOOR-76,direction*198,0,.85);
+    combatShot(game,'pastry',x,FLOOR-30,direction*345,0,.61);
+    if(boss.attack%2)combatShot(game,'steam',x,FLOOR-16,direction*370,0,1.24);
+    else combatShot(game,'steam',x,FLOOR-89,direction*257,0,.89);
+    if(boss.hp<=2)combatShot(game,'steam',x,FLOOR-134,direction*310,0,1.04);
   }else if(boss.pattern==='beam'){
-    for(const side of [-1,1])combatShot(game,'spark',x,FLOOR-21,side*375,0,.54);
-    combatShot(game,'magnet',target.x,175,0,500,.86);
-    if(boss.hp<3){
+    for(const side of [-1,1])combatShot(game,'spark',x,FLOOR-21,side*440,0,.57);
+    combatShot(game,'magnet',target.x,175,0,620,.88);
+    if(boss.hp<=3){
       const nextCell=boss.props.find(cell=>!cell.done);
-      combatShot(game,'magnet',nextCell.x,175,0,500,1.49);
-      if(boss.hp===1)combatShot(game,'spark',x,FLOOR-100,direction*355,0,1.04);
+      combatShot(game,'magnet',nextCell.x,175,0,620,1.42);
+      combatShot(game,'spark',x,FLOOR-100,direction*410,0,1.04);
     }
   }else if(boss.pattern==='rain'){
-    for(const offset of [-84,0,84])combatShot(game,'feather',target.x+offset,174,0,530,.65);
+    const drift=boss.attack%2?1:-1;
+    for(const offset of [-92,0,92])combatShot(game,'feather',target.x+offset,174,0,640,.8+drift*offset*.002);
     boss.diveX=Math.max(3010,Math.min(3520,target.x));
-    if(boss.hp<3)combatShot(game,'gust',x,FLOOR-27,direction*380,0,.4);
+    if(boss.hp<=3)combatShot(game,'gust',x,FLOOR-27,direction*445,0,.5);
   }else if(boss.pattern==='wave'){
-    for(const side of [-1,1])combatShot(game,'flood',x,FLOOR-21,side*345,0,.55);
-    combatShot(game,'bubble',x,FLOOR-55,direction*215,-285,.3,490);
-    if(boss.hp<3)combatShot(game,'flood',x,FLOOR-21,direction*345,0,1.34);
+    for(const side of [-1,1])combatShot(game,'flood',x,FLOOR-21,side*410,0,.6);
+    combatShot(game,'bubble',x,FLOOR-55,direction*275,-325,.45,560);
+    if(boss.hp<=3)combatShot(game,'flood',x+direction*285,FLOOR-21,-direction*395,0,1.44);
   }else if(boss.pattern==='slam'){
-    boss.charge={time:.76,from:x,to:direction<0?3000:3545,direction};
-    if(boss.hp===1)combatShot(game,'scannerWave',x,FLOOR-21,direction*465,0,.38);
+    boss.charge={time:.8,from:x,to:direction<0?3000:3545,direction};
+    if(boss.hp<=2)combatShot(game,'scannerWave',x,FLOOR-21,direction*550,0,.45);
   }else if(boss.pattern==='ghost'){
-    for(const offset of [-36,36])combatShot(game,'wisp',x,FLOOR-84+offset,direction*225,-offset*.9,.4);
-    if(boss.hp<3)combatShot(game,'wisp',arenaCenter+direction*280,FLOOR-31,-direction*280,0,.99);
+    for(const offset of [-36,36])combatShot(game,'wisp',x,FLOOR-84+offset,direction*305,-offset*1.35,.54);
+    if(boss.hp<=4)combatShot(game,'wisp',arenaCenter+direction*280,FLOOR-31,-direction*360,0,1.1);
   }else if(boss.pattern==='mosaic'){
-    for(const side of [-1,1])combatShot(game,'scannerWave',x,FLOOR-21,side*305,0,.72);
+    for(const side of [-1,1])combatShot(game,'scannerWave',x,FLOOR-21,side*390,0,.72);
+    for(const tile of boss.props){
+      if(tile.done)combatShot(game,'runeFall',tile.x,175,0,560,1.18);
+    }
   }else if(boss.phase===1){
-    combatShot(game,'crownRay',x,FLOOR-(boss.attack%2?34:87),direction*389,0,.65);
+    combatShot(game,'crownRay',x,FLOOR-(boss.attack%2?34:87),direction*465,0,.65);
     if(boss.hp<=boss.max/2){
-      combatShot(game,'crownRay',arenaCenter+direction*285,FLOOR-93,-direction*330,0,1.08);
+      combatShot(game,'crownRay',arenaCenter+direction*285,FLOOR-93,-direction*415,0,1.08);
     }
   }else{
-    for(const offset of [-105,0,105])combatShot(game,'runeFall',target.x+offset,175,0,460,.72);
+    for(const offset of [-105,0,105])combatShot(game,'runeFall',target.x+offset,175,0,615,.86);
+    combatShot(game,'crownRay',x,FLOOR-26,direction*425,0,1.52);
   }
   boss.attack++;
   game.events.push({type:'warn'});
@@ -196,27 +216,31 @@ export function updateArenaFight(game,boss,delta,hit,hurt){
   if(boss.pattern==='basket'){updateBasket(game,boss,cat,delta,hit);return;}
   if(!cat.length&&!boss.charge)return;
   boss.clock+=delta;
-  const interval=boss.phase===2?2.45:arenaPatterns[boss.pattern].interval;
-  const elapsed=boss.clock-(boss.attack-1)*interval;
+  const interval=boss.phase===2?2.12:arenaPatterns[boss.pattern].interval;
   const target=cat[boss.attack%cat.length];
   if(target&&boss.clock>=.4+boss.attack*interval)arenaAttack(game,boss,target);
   if(boss.pattern==='rain'){
-    const dive=Math.max(0,1-Math.abs(elapsed-1.6)/1.10);
+    const elapsed=boss.clock-(boss.attack-1)*interval;
+    const dive=Math.max(0,1-Math.abs(elapsed-1.58)/.96);
     boss.x=arenaCenter+((boss.diveX??arenaCenter)-arenaCenter)*dive;
     boss.y=FLOOR-112+77*dive;
   }
   if(boss.pattern==='ghost'){
-    boss.x=arenaCenter+Math.sin(boss.clock*1.1)*105;
-    boss.y=FLOOR-26+Math.sin(boss.clock*3)*20;
+    boss.x=arenaCenter+Math.sin(boss.clock*1.6)*137;
+    boss.y=FLOOR-26+Math.sin(boss.clock*4)*20;
   }
   if(boss.charge){
     boss.charge.time-=delta;
     if(boss.charge.time>0)return;
-    const previous=boss.x,move=boss.charge.direction*650*delta;
+    const previous=boss.x,move=boss.charge.direction*870*delta;
     boss.x=boss.charge.direction<0?Math.max(boss.charge.to,boss.x+move):Math.min(boss.charge.to,boss.x+move);
     for(const player of cat)if(arenaNear(player.x,boss.x,45)&&player.y>FLOOR-54)hurt(game,player);
     const post=boss.props.find(prop=>!prop.done&&prop.x>=Math.min(previous,boss.x)&&prop.x<=Math.max(previous,boss.x));
-    if(post){post.done=true;hit(game,boss,1);}
+    if(post){
+      post.done=true;
+      hit(game,boss,1);
+      if(!boss.dead)combatShot(game,'scannerWave',post.x,FLOOR-21,-boss.charge.direction*445,0,.59);
+    }
     if(post||boss.x===boss.charge.to){boss.x=arenaCenter;boss.charge=null;}
   }
 }
@@ -242,9 +266,18 @@ export function arenaUse(game,player,hit){
   if(!prop)return false;
   if(prop.kind==='lamp'){
     if(boss.reveal>0)return true;
-    boss.reveal=5;game.events.push({type:'gate',text:'Фонарь проявил Призрака!'});return true;
+    boss.lamp=prop;
+    boss.reveal=7;game.events.push({type:'gate',text:'Фонарь проявил Призрака!'});return true;
   }
   if(prop.kind!=='valve'&&prop.kind!=='rune')return false;
+  if(prop.kind==='valve'){
+    if(boss.pressureUntil>boss.clock)return true;
+    if(boss.hp>1){
+      boss.pressureUntil=boss.clock+1.38;
+      for(const side of [-1,1])combatShot(game,'flood',prop.x,FLOOR-18,side*350,0,.79);
+      game.events.push({type:'warn'});
+    }
+  }
   prop.done=true;hit(game,boss,1);return true;
 }
 export function arenaStrike(game,player,hit){
@@ -268,21 +301,35 @@ export function arenaLanding(game,player,hit){
 function arenaBodyHit(game,boss,kind,hit){
   if(boss.pattern==='arc'){
     if(kind==='returnedPie'&&boss.hp===1){
-      boss.reveal=4;
+      boss.reveal=6;
       game.events.push({type:'notice',text:'«Кто выключил свет в моей кастрюле?!» Скорее бейте лапкой!'});
     }else if(kind==='returnedPie'||kind==='paw'&&boss.reveal>0){
       hit(game,boss,1);
       if(boss.hp===1)game.events.push({type:'notice',text:'Енот надел кастрюлю! Отбейте пирожок, чтобы сбить крышку.'});
     }
   }
-  if(boss.pattern==='ghost'&&boss.reveal>0)hit(game,boss,1);
-  if(boss.pattern==='king'&&boss.phase===1&&kind!=='returnedPie')hit(game,boss,kind==='paw'?9:15);
+  if(boss.pattern==='ghost'&&boss.reveal>0&&!boss.flash){
+    hit(game,boss,1);
+    if(!boss.dead&&boss.hp%2===0){
+      boss.reveal=0;
+      for(const lamp of boss.props)lamp.done=lamp===boss.lamp;
+      game.events.push({type:'notice',text:arenaHint(boss)});
+    }
+  }
+  if(boss.pattern==='king'&&boss.phase===1&&!boss.flash&&kind!=='returnedPie')hit(game,boss,kind==='paw'?9:15);
 }
 export function arenaProjectile(game,shot,hit){
   const boss=game.boss;
   if(!boss?.active||boss.dead||boss.intro>0)return false;
   const cell=boss.props.find(prop=>prop.kind==='cell'&&!prop.done&&arenaNear(prop.x,shot.x,23)&&arenaNear(prop.y,shot.y,24));
-  if(cell){cell.done=true;hit(game,boss,1);return true;}
+  if(cell){
+    if(cell.readyAt>boss.clock)return true;
+    cell.done=!!cell.readyAt;
+    cell.readyAt=boss.clock+.38;
+    hit(game,boss,1);
+    if(!cell.done)game.events.push({type:'notice',text:'Броня треснула! Ещё один выстрел по этой батарее.'});
+    return true;
+  }
   if(arenaNear(shot.x,boss.x,shot.kind==='returnedPie'?65:51)&&shot.y<boss.y&&shot.y>boss.y-156){
     if(boss.pattern==='king'||boss.pattern==='ghost'||shot.kind==='returnedPie'){arenaBodyHit(game,boss,shot.kind,hit);return true;}
   }
@@ -290,8 +337,8 @@ export function arenaProjectile(game,shot,hit){
 }
 export function arenaStomp(game,player,oldY,hit){
   const boss=game.boss;
-  if(!boss?.active||boss.dead||boss.intro>0||boss.pattern!=='rain'||boss.flash>0)return false;
+  if(!boss?.active||boss.dead||boss.intro>0||boss.pattern!=='rain'||boss.y<FLOOR-87||boss.lastStomp===boss.attack)return false;
   const height=boss.y-57;
   if(player.vy<=0||oldY>height||player.y<height||!arenaNear(player.x,boss.x,48))return false;
-  player.y=height;hit(game,boss,1);return true;
+  player.y=height;boss.lastStomp=boss.attack;hit(game,boss,1);return true;
 }

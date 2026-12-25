@@ -3,6 +3,17 @@ export const ARENA_OFFSET = 1440;
 export const MID_FLAG = 1410;
 export const ARENA_FLAG = 1460+ARENA_OFFSET;
 export const END = 2130+ARENA_OFFSET;
+export const ARTIFACTS=[
+  {name:'Янтарный лист',icon:'❧',color:'#ffd96a',x:320,y:186},
+  {name:'Камертон машиниста',icon:'♬',color:'#92e8ff',x:982,y:149},
+  {name:'Неоновая звезда',icon:'✦',color:'#ff91da',x:300,y:172},
+  {name:'Сердце прилива',icon:'≈',color:'#65ffcc',x:566,y:129},
+  {name:'Якорь ветров',icon:'⚓',color:'#ffa95b',x:318,y:185},
+  {name:'Лунное перо',icon:'☾',color:'#d6c1ff',x:1240,y:140},
+  {name:'Осколок солнца',icon:'☀',color:'#ffdc8d',x:798,y:128},
+  {name:'Грозовой сплав',icon:'ϟ',color:'#ff8364',x:390,y:150},
+  {name:'Венец рассвета',icon:'♛',color:'#ffc0ec',x:230,y:170}
+];
 export const SKINS = [
   ['Кот-ниндзя','#e98937','#ff5366','ninja','Сразу'],['Космокот','#d9ebf2','#58d8ff','space','Сразу'],
   ['Кот-волшебник','#d99cff','#994fe1','wizard','Тайник в парке'],['Робокот 3000','#a3bdd2','#54f3ff','robot','Тайник в метро'],
@@ -51,7 +62,7 @@ export const KEY_DEFAULTS = [
   {left:'KeyA',right:'KeyD',jump:'KeyW',use:'KeyS',attack:'KeyF',special:'KeyG',dash:'KeyH'},
   {left:'ArrowLeft',right:'ArrowRight',jump:'ArrowUp',use:'ArrowDown',attack:'KeyK',special:'KeyL',dash:'KeyJ'}
 ];
-export function defaultSave(){return {version:1,circuits:[],decisions:{},stations:[],mornings:[],unlocked:[0,1],skins:[0,1],gearFound:[],gear:[{},{}],secrets:[],verticalClues:[],verticalRelics:[],bosses:[],levels:[],evidence:[],huntNotes:[],huntSolved:[],huntOpened:[],deduced:false,ending:null,win:false,run:null,music:.42,sfx:.64,muted:false,keys:KEY_DEFAULTS.map(keys=>({...keys}))};}
+export function defaultSave(){return {version:1,artifacts:[],circuits:[],decisions:{},stations:[],mornings:[],unlocked:[0,1],skins:[0,1],gearFound:[],gear:[{},{}],secrets:[],verticalClues:[],verticalRelics:[],bosses:[],levels:[],evidence:[],huntNotes:[],huntSolved:[],huntOpened:[],deduced:false,ending:null,win:false,run:null,music:.42,sfx:.64,muted:false,keys:KEY_DEFAULTS.map(keys=>({...keys}))};}
 export function loadSave(storage){try{const raw=JSON.parse(storage.getItem('sausage-cats-v1'));return raw?.version===1?{...defaultSave(),...raw}:defaultSave();}catch{return defaultSave();}}
 export function persist(storage,save){try{storage.setItem('sausage-cats-v1',JSON.stringify(save));return true;}catch{return false;}}
 export function collect(list,value){if(!list.includes(value))list.push(value);}
