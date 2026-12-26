@@ -199,6 +199,43 @@ export function makeNightRenderer(canvas){
       batch.length=0;
     }
   }
+  function metroCarriage(x,y,z,w,spin){
+    const {steel,shadow,light}=nightColors;
+    const teal=[.07,.35,.38],silver=[.68,.78,.8],glass=[.99,.64,.27];
+    const face=z+.66;
+    box(x,y,z,w,1.42,1.26,teal);
+    round(x,y+.71,z,w+.1,.33,1.35,silver);
+    box(x,y+.64,z,w-.07,.13,1.33,silver);
+    box(x,y-.48,z,w-.04,.4,1.33,silver);
+    box(x,y-.28,face,w-.04,.11,.08,glass);
+    for(const dy of [-.56,-.44])box(x,y+dy,face+.015,w-.12,.033,.05,steel);
+    box(x,y-.74,z,w+.24,.17,.93,shadow);
+    for(const side of [-1,1]){
+      const bay=x+side*w*.31;
+      box(bay,y-.81,face-.17,.97,.22,.21,steel);
+      for(const dx of [-.25,.25]){
+        round(bay+dx,y-.9,face-.12,.46,.46,.24,shadow);
+        round(bay+dx,y-.9,face+.01,.23,.23,.09,silver);
+        box(bay+dx,y-.9,face+.06,.17,.05,.03,steel,spin);
+      }
+      const pane=w*.24;
+      box(bay,y+.16,face,pane+.12,.69,.08,shadow);
+      box(bay,y+.16,face+.05,pane,.55,.05,glass);
+      box(bay,y+.16,face+.09,.045,.58,.04,steel);
+      box(bay,y+.38,face+.09,pane-.05,.045,.04,light);
+      box(bay+pane*.23,y+.17,face+.09,.046,.38,.04,[1,.87,.61],-.54);
+      const door=x+side*.21;
+      box(door,y-.01,face,.4,1.29,.1,steel);
+      box(door,y-.01,face+.06,.35,1.19,.04,silver);
+      box(door,y+.19,face+.09,.29,.57,.04,shadow);
+      box(door,y+.19,face+.12,.225,.48,.04,light);
+      box(door-side*.1,y-.28,face+.11,.038,.24,.055,shadow);
+      box(x+side*(w*.5-.07),y+.05,face,.06,1.12,.08,silver);
+      round(x+side*(w*.5-.15),y-.29,face+.05,.115,.115,.075,side<0?[1,.15,.08]:light);
+    }
+    box(x,y+.85,z,w*.32,.09,.66,steel);
+    for(let i=-3;i<=3;i++)box(x+i*.12,y+.91,z,.045,.04,.48,shadow);
+  }
   const lamp=(x,z,color)=>{
     const iron=[.23,.29,.34];round(x,.12,z,.48,.24,.48,iron);round(x,1.3,z,.15,2.6,.15,iron);
     gem(x,2.42,z,.39,.27,.39,iron);round(x,2.67,z,.45,.5,.45,color);gem(x,2.94,z,.65,.31,.65,iron);
@@ -769,8 +806,7 @@ export function makeNightRenderer(canvas){
           const trainX=55+Math.max(0,11-(scene.time-scene.market.dawn)*3.3);
           for(let car=0;car<2;car++){
             const tx=trainX+car*3.1;
-            round(tx,.84,-4.15,3.04,1.62,1.17,[.19,.48,.51]);
-            for(const dx of [-.85,0,.85])box(tx+dx,1.02,-3.55,.55,.47,.09,light);
+            metroCarriage(tx,.84,-4.15,3.04,(trainX-55)*4);
           }
           for(let i=0;i<9;i++){const a=scene.time*.8+i;gem(47+i+Math.cos(a)*.54,1.55+Math.sin(a*1.6)*.52,Math.sin(a)*2,.14,.2,.14,light);}
         }
@@ -872,26 +908,14 @@ export function makeNightRenderer(canvas){
         for(const rail of [-1.1,.92])box(x,-1.89,rail,6.02,.14,.14,steel);
         for(let tie=0;tie<7;tie++)box(x-2.55+tie*.83,-2.04,-.1,.21,.18,2.93,[.35,.27,.22]);
       }
-      const carriage=(x,y,z,w)=>{
-        const face=z+.66;
-        box(x,y,z,w,1.42,1.26,enamel);round(x,y+.73,z,w+.1,.33,1.36,steel);
-        box(x,y-.31,face,w,.15,.08,copper);
-        for(const side of [-1,1]){
-          const wheel=x+side*w*.32;
-          round(wheel,y-.83,face-.13,.64,.64,.24,shadow);round(wheel,y-.83,face+.02,.31,.31,.1,steel);
-          box(wheel,y+.14,face,.91,.68,.08,shadow);box(wheel,y+.15,face+.05,.76,.54,.05,ivory);
-        }
-        for(const side of [-1,1]){
-          box(x+side*.23,y+.01,face,.43,1.28,.08,steel);
-          box(x+side*.23,y+.2,face+.05,.29,.48,.06,light);
-        }
-      };
       if(aboard){
-        carriage(25.2,-.88,.76,4.38);carriage(29.77,-.88,.76,4.38);
+        const spin=m.stage===1?-scene.time*25:0;
+        metroCarriage(25.2,-.88,.76,4.38,spin);
+        metroCarriage(29.77,-.88,.76,4.38,spin);
         drawMetroRat(scene);
       }else{
         const train=live?m.rear:5+(scene.time*5)%48;
-        for(let car=0;car<3;car++)carriage(train+1.74+car*4.35,.75,-1.94,4.19);
+        for(let car=0;car<3;car++)metroCarriage(train+1.74+car*4.35,.75,-1.94,4.19,-train*4);
         if(live){
           box(train,1.03,-1.14,.14,.82,.12,light);box(train+.18,1.42,-1.14,.49,.12,.14,light);
           round(train-.19,.61,-1.19,.23,.24,.13,pink);
@@ -1128,7 +1152,9 @@ export function makeNightRenderer(canvas){
     });
   }
   return scene=>{
-    const ratio=Math.min(window.devicePixelRatio||1,1.5), width=Math.round(canvas.clientWidth*ratio),height=Math.round(canvas.clientHeight*ratio);
+    const area=canvas.clientWidth*canvas.clientHeight;
+    const ratio=Math.max(1,Math.min(2,Math.max(1.25,window.devicePixelRatio||1),Math.sqrt(8294400/area)));
+    const width=Math.round(canvas.clientWidth*ratio),height=Math.round(canvas.clientHeight*ratio);
     if(!width||!height||gl.isContextLost())return;
     if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
     const side=NIGHT_DISTRICTS[scene.district].mode==='side',count=scene.players.length,stacked=count===2&&width<height;

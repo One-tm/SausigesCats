@@ -13,21 +13,36 @@ const descentSections=[
   {id:'dry',title:'Сухой ход',start:[115,200],steps:[[55,200,215],[292,309,155,{crumble:true}],[475,420,155],[675,538,180],[510,655,180],[230,784,685]],flag:[765,538],
     exits:[[343,784,'Старые шлюзы','sluice'],[797,784,'Напорный тоннель','pressure']],hazards:[pulse(490,420,88,3.7),pulse(510,655,80,4.2,1.1)],
     secret:cache('dry-log','Архив смотрителя',point(311,784),point(540,420),'attack','В журнале сухого хода один шов помечен двойной насечкой. Простучи кирпичи рядом с паром.','Журнал ручных смен'),
+    guards:[['walker',622,784]],
     hint:'Плиты осыпаются под лапами. Пережидайте выбросы пара на целых уступах.'},
   {id:'spill',title:'Водосброс',start:[115,200],steps:[[55,200,215],[286,327,180,{motion:40}],[494,447,169],[679,552,211],[480,681,164,{motion:32}],[215,803,697]],flag:[800,552],
     exits:[[356,803,'Старые шлюзы','sluice'],[793,803,'Напорный тоннель','pressure']],zones:[current(500,447,154,120),current(683,552,90,120),current(455,803,230,-130)],
     secret:{...cache('spill-gauge','Камера прилива',point(831,552),point(600,803),'use','Водомер заедает. У третьего шва глубже остальных оставили маленькое кольцо.','Латунный водомер'),mode:'collect'},
+    guards:[['walker',474,803]],
     hint:'Светлые полосы показывают течение. Двигайтесь против потока или перескакивайте его.'},
   {id:'sluice',title:'Старые шлюзы',start:[115,200],steps:[[55,200,215],[280,322,181],[472,460,173,{crumble:true}],[674,577,190],[467,714,172],[208,835,694]],flag:[778,577],
     exits:[[390,835,'Нижняя насосная','sump']],hazards:[pulse(291,322,102,4.1,.4),pulse(678,577,69,3.4,1)],
+    guards:[['sentry',277,835]],
     hint:'Пройдите чередующиеся шлюзы и спуститесь к нижней насосной.'},
   {id:'pressure',title:'Напорный тоннель',start:[115,200],steps:[[55,200,215],[281,314,178],[479,433,161,{motion:35}],[665,559,205],[446,697,194],[205,826,704]],flag:[790,559],
     exits:[[386,826,'Нижняя насосная','sump']],zones:[current(665,559,112,-110)],hazards:[pulse(475,433,110,3.2,1.3),pulse(461,697,91,3.9)],
     secret:cache('pressure-key','Запертая цистерна',point(528,697),point(850,559),'use','На старой табличке сказано: «Ручка у самой стены, далеко от струи». Подними её, пока манометр погас.','Ключ от первого коллектора'),
+    guards:[['hopper',727,826]],
     hint:'Пар перекрывает настилы короткими выбросами. До выхода можно добраться по правым опорам.'},
   {id:'sump',title:'Нижняя насосная',start:[115,200],steps:[[55,200,215],[286,322,180,{motion:30}],[460,439,180],[665,566,216],[427,695,196,{crumble:true}],[201,825,709]],flag:[805,566],
-    exits:[[370,825,'Вернуться в район',null]],zones:[current(673,566,90,-120)],hazards:[pulse(463,439,99,3.6),pulse(504,825,145,3.9,.8)],
-    hint:'Спуститесь вдоль насосов и выйдите через нижнюю арку.'}
+    exits:[[370,825,'Затопленный док','rescue']],zones:[current(673,566,90,-120)],hazards:[pulse(463,439,99,3.6),pulse(504,825,145,3.9,.8)],
+    guards:[['moth',655,825]],
+    hint:'Слышите писк из дока? Спуститесь мимо насосов к арке слева.'},
+  {id:'rescue',title:'Затопленный док',start:[115,200],flag:[705,560],cage:point(794,560),
+    steps:[[55,200,215],[285,317,173,{crumble:true}],[470,445,169],[655,560,245],[442,685,175,{motion:27}],[165,805,695]],
+    exits:[[235,805,'Логово краба','den']],guards:[['walker',535,445],['courier',476,805]],
+    hazards:[pulse(330,805,80,3.8)],zones:[current(530,805,176,112)],
+    hint:'Спасите выдрёнка! Повернитесь к клетке и ударьте лапкой.'},
+  {id:'den',title:'Логово краба',start:[115,200],flag:[775,568],
+    steps:[[55,200,211],[283,320,165,{motion:25}],[466,439,164],[638,568,258],[448,688,157,{crumble:true}],[80,825,840]],
+    exits:[[168,825,'Вернуться в район',null]],guards:[['flier',481,444],['crab',577,825]],
+    hazards:[pulse(654,568,71,3.8)],
+    hint:'Победите краба у нижней арки. Перепрыгивайте клешни и отбивайте искры лапкой.'}
 ];
 
 const ascentSections=[
@@ -64,19 +79,47 @@ export function verticalLayout(index,id){
   const stage=id===undefined?level.sections[0]:level.sections.find(section=>section.id===id);
   if(!stage)return null;
   return {...stage,kind:'vertical',name:level.name,down:level.down,tint:level.tint,width:980,bottom:Math.max(...stage.steps.map(step=>step[1]))+162,
-    start:point(...stage.start,'↩'),flag:point(...stage.flag,'⚑'),nodes:[],zones:stage.zones||[],hazards:stage.hazards||[],
+    start:point(...stage.start,'↩'),flag:point(...stage.flag,'⚑'),nodes:[],zones:stage.zones||[],hazards:stage.hazards||[],guards:stage.guards||[],
     platforms:stage.steps.map(step=>ledge(...step)),exits:stage.exits.map(([x,y,label,next])=>({x,y,label,next}))};
 }
+const vaults={
+  'dry-log':{
+    task:'defend',hint:'Защитите архив. Отбейте искры турелей и прогоните патруль.',
+    guards:[['walker',340],['sentry',550],['courier',819],['sentry',1034]],
+    steps:[[230,390,139],[477,324,166],[760,373,154,{motion:32}]]
+  },
+  'spill-gauge':{
+    task:'drops',hint:'Ловите голубые капли в прыжке. Внизу сильное течение.',
+    guards:[['walker',475],['hopper',892]],zones:[current(310,470,718,-84)],
+    steps:[[213,410,151],[452,336,155,{motion:35}],[706,399,147],[925,333,138]],
+    items:[[285,400],[532,337],[774,394],[992,339]]
+  },
+  'pressure-key':{
+    task:'key',hint:'Победите краба и подберите выпавший ключ. Прыгайте на панцирь!',
+    guards:[['crab',683]],steps:[[293,379,142],[922,380,145]]
+  },
+  'scaffold-lens':{
+    task:'glass',hint:'Пробейте три стекла рывком в воздухе. Приземляйтесь для нового рывка.',
+    guards:[['walker',502],['courier',854]],
+    steps:[[239,387,136],[562,358,146],[895,388,148]],items:[[309,372],[636,349],[956,370]]
+  },
+  'elevator-ticket':{
+    task:'delivery',hint:'Подберите билет и донесите его до сундука за 8 секунд.',
+    guards:[['hopper',574],['sentry',955]],steps:[[227,385,141],[446,319,126,{lift:31}],[669,375,141],[950,342,153]],
+    items:[[292,376]]
+  },
+  'vent-blueprint':{
+    task:'radio',hint:'Попадите магией по обеим антеннам. Во вторую стреляйте с уступа.',
+    guards:[['courier',455],['walker',773]],steps:[[526,390,154],[758,334,152]],
+    items:[[334,470],[1020,334]]
+  }
+};
 export function verticalVault(secret,tint){
-  if(secret.mode==='collect')return {kind:'vault',name:secret.name,tint,secret,
-    hint:'Доберитесь до трёх осколков на движущихся опорах, затем откройте сундук.',
-    platforms:[ledge(32,470,686),ledge(210,390,140,{lift:31}),ledge(419,311,131,{motion:38})],zones:[],chest:point(652,470),
-    task:'touch',nodes:[point(276,345,'✧'),point(486,284,'✧'),point(562,455,'✧')]};
-  const sequence=secret.action==='attack';
-  return {kind:'vault',name:secret.name,tint,secret,
-    hint:sequence?'На жетоне процарапано: волна, круг, звезда. Наберите код.':'Найдите крепления по обеим сторонам комнаты и сбейте их лапкой.',
-    platforms:[ledge(32,470,686),ledge(210,366,140),ledge(453,339,143)],zones:[],chest:point(652,470),
-    task:sequence?'use':'attack',nodes:[point(271,366,sequence?'○':'⚙'),point(420,470,sequence?'≋':'⚙'),point(523,339,sequence?'✦':'⚙')],order:sequence?[1,0,2]:undefined};
+  const scene=vaults[secret.id];
+  return {kind:'vault',name:secret.name,tint,secret,width:1280,guards:scene.guards,
+    hint:scene.hint,task:scene.task,zones:scene.zones??[],
+    platforms:[...scene.steps.map(step=>ledge(...step)),ledge(0,470,1280)],
+    chest:point(1170,470),nodes:(scene.items??[]).map(([x,y])=>point(x,y))};
 }
 export function verticalPulse(hazard,time){
   const ratio=((time+hazard.offset)%hazard.period)/hazard.period;

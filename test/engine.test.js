@@ -3,7 +3,7 @@ import {SUN_CIRCUITS,darkCircuit,flipLights,MORNING,storyEcho,storyEpilogue,case
 import {assignPads,mapPad,readPads} from '../src/gamepad.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ARENA_FLAG,COURT_SKINS,defaultSave,END,FLOOR,GEAR,LEVELS,loadSave,persist,SKINS} from '../src/data.js';
+import {ARENA_FLAG,COURT_SKINS,CROSSING_FLAG,defaultSave,END,FLOOR,GEAR,LEVELS,loadSave,persist,SKINS} from '../src/data.js';
 import {basketRim} from '../src/combat.js';
 import {choosePlan,createGame,crumbleState,enterVertical,platformY,step} from '../src/engine.js';
 import {VERTICAL_LEVELS} from '../src/vertical.js';
@@ -62,7 +62,7 @@ test('each district entrance requires platforming and is passable with the stand
     const launch=[320,1090,405,566,318,1240,901,500,338][index];
     assert.ok(path.includes(launch));
     for(const [position,x] of path.entries()){
-      for(let frame=0;frame<220;frame++){
+      for(let frame=0;frame<250;frame++){
         const dx=x-cat.x;
         if(Math.abs(dx)<6&&cat.grounded)break;
         step(game,[{left:dx< -4,right:dx>4,jump:position>0&&(frame===0||frame===30),special:true,attack:true}],delta);
@@ -177,7 +177,7 @@ const arenaCases=[
 for(const [index,attack,win] of arenaCases){
   test(`${LEVELS[index].boss}: ${attack} and its own victory condition`,()=>{
     const game=createGame(defaultSave(),1,index,false,'arena'),[cat]=game.players,{boss}=game;
-    at(cat,3025);run(game,index===8?4.65:1.9);
+    at(cat,ARENA_FLAG+125);run(game,index===8?4.65:1.9);
     assert.ok(attack==='charge'?boss.charge:game.shots.some(shot=>shot.kind===attack));
     if(index!==8){at(cat,boss.x-50);step(game,[{attack:true}],delta);assert.equal(boss.hp,boss.max);}
     win({game,cat,boss});assert.ok(boss.dead);assert.ok(game.save.bosses.includes(index));
@@ -186,7 +186,7 @@ for(const [index,attack,win] of arenaCases){
   });
 }
 test('ordinary enemies patrol every district and can be stomped or shot',()=>{
-  for(const index of LEVELS.keys())assert.equal(createGame(defaultSave(),1,index).enemies.length,3);
+  for(const index of LEVELS.keys())assert.equal(createGame(defaultSave(),1,index).enemies.length,5);
   const game=createGame(defaultSave()),[cat]=game.players,[walker,flier]=game.enemies;
   at(cat,walker.x,FLOOR-29);cat.vy=150;step(game,[],delta);
   assert.equal(walker.hp,0);assert.ok(cat.vy<0);assert.equal(game.snacks,1);
@@ -224,18 +224,34 @@ test('all eight vertical itineraries are playable with ordinary movement and inp
   for(const index of [3,5])for(const first of [0,1])for(const second of [0,1]){
     const game=createGame(defaultSave(),1,index,false,true);
     assert.ok(enterVertical(game));
-    for(let section=0;section<4;section++){
+    for(let section=0;section<(index===3?6:4);section++){
       const {layout}=game.room,[cat]=game.players;
       const exit=layout.exits[section===0?first:section===1?second:0];
       const tick=input=>step(game,[input],delta);
       const steer=x=>({right:x-cat.x>2,left:cat.x-x>2});
       const walk=x=>{
         for(let frame=0;frame<450;frame++){
-          const gap=Math.abs(cat.x-x);tick(steer(x));if(gap<3&&cat.grounded)break;
+          const gap=Math.abs(cat.x-x);
+          tick({...steer(x),attack:layout.down&&!layout.cage});
+          if(gap<3&&cat.grounded)break;
         }
       };
       if(layout.down){
-        walk(layout.flag.x);walk(Math.max(405,layout.platforms.at(-1).x+26));
+        walk(layout.flag.x);
+        if(layout.cage){
+          walk(layout.cage.x-35);
+          assert.equal(game.room.otter.free,false);
+          tick({attack:true});
+          assert.ok(game.room.otter.free);
+        }
+        walk(Math.max(405,layout.platforms.at(-1).x+26));
+        if(game.room.crab){
+          const {crab}=game.room;
+          for(let frame=0;frame<900&&crab.hp;frame++){
+            tick({...steer(crab.x-44),attack:true,special:true});
+          }
+          assert.equal(crab.hp,0);
+        }
       }else{
         for(const [stepIndex,surface] of layout.platforms.entries()){
           if(!stepIndex)continue;
@@ -247,7 +263,9 @@ test('all eight vertical itineraries are playable with ordinary movement and inp
         }
       }
       assert.ok(game.room.flag,`${layout.id}: checkpoint reachable`);
-      walk(exit.x);tick({use:true});
+      walk(exit.x);
+      if(game.room.otter)run(game,.35);
+      tick({use:true});
       assert.equal(game.room?.layout.id??null,exit.next,`${layout.id}: selected exit reachable`);
     }
     assert.ok(game.branchCleared);assert.equal(game.players[0].x,2390);assert.deepEqual([...game.goals],[0,5].includes(game.index)?[0,1]:[0]);
@@ -262,24 +280,85 @@ test('six hidden vaults require clues, unlock actions, and the room puzzle',()=>
     act(secret.door.x,secret.door.y,{[secret.action]:true});assert.equal(room.opened,false);
     act(secret.clue.x,secret.clue.y,{use:true});assert.deepEqual(save.verticalClues,[secret.id]);
     act(secret.door.x,secret.door.y,{[secret.action]:true});assert.ok(room.opened);
+    const guards=game.enemies;
+    game.shots.push({kind:'spark',x:30,y:100,vx:100,vy:0,life:1});
     act(secret.door.x,secret.door.y,{use:true});assert.equal(game.room.layout.kind,'vault');
+    assert.notEqual(game.enemies,guards);
+    assert.equal(game.shots.length,0);
     const vault=game.room,[first,second]=game.players;
     const interact=(cat,point,input,vy=0)=>{
       at(cat,point.x,point.y);cat.hit=cat.mo=0;cat.vy=vy;step(game,cat.id?[{},input]:[input,{}],delta);
     };
-    interact(first,vault.layout.chest,{use:true});assert.deepEqual(save.verticalRelics,[]);
-    if(vault.layout.order){
-      interact(first,vault.layout.nodes[2],{use:true});assert.equal(vault.progress.length,0);
+    interact(second,vault.layout.chest,{use:true});assert.deepEqual(save.verticalRelics,[]);
+    const tick=input=>step(game,[input,{}],delta);
+    const walk=(x,jump=false)=>{
+      for(let f=0;f<800;f++){
+        const dx=x-first.x;
+        if(Math.abs(dx)<4&&first.grounded&&f>0)return;
+        tick({left:dx< -3,right:dx>3,jump:jump&&(f===0||f===30),attack:true,special:true});
+      }
+      assert.fail('Could not reach '+x+' in '+secret.id);
+    };
+    const {task,nodes}=vault.layout;
+    if(task==='delivery')walk(nodes[0].x,true);
+    if(task==='drops')for(const node of nodes)walk(node.origin??node.x,true);
+    if(task==='glass'){
+      for(const node of nodes){
+        walk(node.x-92);
+        tick({jump:true,right:true});
+        for(let i=0;i<25;i++)tick({right:true});
+        tick({dash:true,right:true});
+        for(let i=0;i<90;i++)tick({attack:true});
+      }
     }
-    for(const [position,node] of (vault.layout.order||[0,1,2]).entries()){
-      const task=vault.layout.task;
-      interact(position===1?second:first,vault.layout.nodes[node],{[task]:true});
+    if(task==='radio'){
+      tick({special:true});
+      walk(590);
+      walk(820,true);
+      run(game,1.2);
+      tick({right:true,special:true});
     }
-    assert.ok(vault.ready);interact(first,vault.layout.chest,{use:true});
-    assert.deepEqual(save.verticalRelics,[secret.id]);assert.equal(game.snacks,20);
-    interact(second,vault.layout.chest,{use:true});assert.equal(game.snacks,20);
+    if(task==='key'||task==='defend'){
+      for(const enemy of game.enemies){
+        for(let f=0;f<800&&enemy.hp;f++){
+          tick({left:enemy.x<first.x,right:enemy.x>=first.x,special:true,attack:true});
+        }
+        assert.equal(enemy.hp,0);
+      }
+      if(task==='key')walk(nodes[0].x);
+    }
+    walk(vault.layout.chest.x);
+    assert.ok(vault.ready,secret.id+' '+vault.progress);
+    const before=game.snacks;
+    tick({use:true});
+    assert.deepEqual(save.verticalRelics,[secret.id]);assert.equal(game.snacks,before+20);
+    interact(second,vault.layout.chest,{use:true});assert.equal(game.snacks,before+20);
     interact(first,{x:87,y:FLOOR},{use:true});assert.equal(game.room,room);assert.equal(game.players[0],cat);
+    assert.equal(game.enemies,guards);
+    assert.equal(game.shots[0].kind,'spark');
   }
+});
+test('vertical rescue checkpoint follows the rescuer and the crab blocks the exit',()=>{
+  const game=createGame(defaultSave(),2,3,false,true);
+  enterVertical(game,{section:'rescue',flag:false});
+  const {cage}=game.room.layout;
+  const partner=game.players[1];
+  at(partner,cage.x-35,cage.y);
+  step(game,[{},{attack:true}],delta);
+  assert.ok(game.room.flag&&game.room.otter.free);
+  assert.equal(game.room.otter.leader,1);
+  const resume=createGame(game.save,2,3,false,true);
+  enterVertical(resume,{section:'rescue',flag:true});
+  assert.ok(resume.room.otter.free);
+  assert.equal(resume.room.otter.x,resume.room.layout.flag.x);
+  const final=createGame(game.save,2,3,false,true);
+  enterVertical(final,{section:'den',flag:true});
+  const exit=final.room.layout.exits[0];
+  at(final.players[0],exit.x,exit.y);
+  run(final,2.1);
+  step(final,[{use:true}],delta);
+  assert.equal(final.room.layout.id,'den');
+  assert.ok(final.events.some(event=>event.text?.includes('Краб сторожит')));
 });
 test('vertical checkpoints resume a chosen section, preserve the team and reject unknown sections',()=>{
   const game=createGame(defaultSave(),2,5,false,true);
@@ -366,7 +445,7 @@ for(const index of LEVELS.keys())test('ordinary input clears '+districtLayout(in
       leap(1818);tick({attack:true});leap(1980);leap(2180);tick({special:true});leap(2440);rush(2640);break;
   }
   assert.equal(game.goals.size,game.layout.circuit.targets.length,`Completed ${[...game.goals]}`);
-  leap(2820);walk(2910);assert.equal(game.checkpoint,ARENA_FLAG);
+  leap(2820);walk(2910);assert.equal(game.checkpoint,CROSSING_FLAG);
 });
 test('spring resets the jump budget and airborne dash requires a landing to recharge',()=>{
   const game=createGame(defaultSave(),1,2,false,true),[cat]=game.players;
@@ -386,6 +465,20 @@ test('all checkpoint spawn positions are outside hazards',()=>{
   }
 });
 
+
+test('both cats can wait at every crossing checkpoint for six seconds',()=>{
+  for(const [index,level] of LEVELS.entries()){
+    const game=createGame(defaultSave(),2,index,false,'crossing');
+    assert.equal(game.checkpoint,CROSSING_FLAG,level.name);
+    run(game,6);
+    for(const cat of game.players){
+      assert.equal(cat.hp,cat.maxHp,level.name);
+      assert.equal(cat.x,CROSSING_FLAG+cat.id*40,level.name);
+      assert.equal(cat.y,FLOOR,level.name);
+    }
+    assert.equal(game.boss.active,false,level.name);
+  }
+});
 
 test('co-op valves share a pressure cycle, even for simultaneous actions',()=>{
   const game=createGame(defaultSave(),2,3,false,'arena'),{players,boss}=game;
@@ -423,7 +516,7 @@ test('museum evidence and a valid deduction are required for the factory exit',(
 
 for(const count of [1,2])test(`basketball: ${count} players catch, jump and score on three rim heights`,()=>{
   const save=defaultSave(),game=createGame(save,count,7,false,'arena'),{boss}=game;
-  for(const player of game.players)at(player,3180);
+  for(const player of game.players)at(player,ARENA_FLAG+280);
   const input=(player,action)=>game.players.map(other=>other===player?{[action]:true}:{});
   run(game,3.8);
   for(let round=0;round<3;round++){
@@ -431,8 +524,8 @@ for(const count of [1,2])test(`basketball: ${count} players catch, jump and scor
     assert.ok(boss.ball&&boss.ball.owner==null);
     press('use');assert.equal(boss.ball.owner,player.id);run(game,.25);
     if(count===2){
-      const partner=game.players[1-player.id];at(partner,3060);step(game,input(partner,'use'),delta);
-      assert.equal(boss.ball.owner,player.id);at(partner,3180);
+      const partner=game.players[1-player.id];at(partner,ARENA_FLAG+160);step(game,input(partner,'use'),delta);
+      assert.equal(boss.ball.owner,player.id);at(partner,ARENA_FLAG+280);
     }
     if(round){
       press('use');assert.equal(boss.ball.owner,player.id);run(game,.25);
@@ -446,10 +539,10 @@ for(const count of [1,2])test(`basketball: ${count} players catch, jump and scor
 
 test('a paw throw at the basketball boss freezes the moving rim, and losing the carrier serves a new ball',()=>{
   const game=createGame(defaultSave(),2,7,false,'arena'),{boss}=game,[first,second]=game.players;
-  at(first,3310);at(second,3310);run(game,3.8);
+  at(first,ARENA_FLAG+410);at(second,ARENA_FLAG+410);run(game,3.8);
   boss.hp=1;step(game,[{}, {use:true}],delta);assert.equal(boss.ball.owner,1);
   step(game,[{}, {attack:true}],delta);run(game,.48);assert.equal(boss.hp,1);const rim=basketRim(boss);run(game,2.2);assert.deepEqual(basketRim(boss),rim);
-  step(game,[{use:true}],delta);assert.equal(boss.ball.owner,0);at(first,2910);run(game,.65);assert.ok(boss.ball&&boss.ball.owner==null);
+  step(game,[{use:true}],delta);assert.equal(boss.ball.owner,0);at(first,ARENA_FLAG+10);run(game,.65);assert.ok(boss.ball&&boss.ball.owner==null);
   assert.equal(second.hp,5);
 });
 
@@ -544,10 +637,11 @@ for(const [chapter,level] of LEVELS.entries())test(`secret reward is earned: ${l
   at(outside,game.hunt.note.x);step(game,[{use:true}],delta);assert.deepEqual(save.huntNotes,[chapter]);
   save.huntSolved.push(chapter);run(game,.25);at(outside,game.layout.door);step(game,[{[game.hunt.action]:true}],delta);assert.deepEqual(save.huntOpened,[chapter]);
   run(game,.25);at(outside,game.layout.door);step(game,[{use:true}],delta);
-  const room=game.room,layout=secretLayout(chapter),[explorer]=game.players;
+  const room=game.room,{layout}=room,[explorer]=game.players;
+  assert.ok(game.enemies.length>=2);
   assert.ok(room);at(explorer,layout.chest.x,layout.chest.y);step(game,[{use:true}],delta);
-  if(layout.kind!=='climb')assert.equal(room.got,false);
-  const indices=layout.kind==='scales'?[1,2,1,0]:layout.order||layout.nodes.map((_,index)=>index);
+  assert.equal(room.got,false);
+  const indices=layout.kind==='scales'?[1,2]:layout.order||layout.nodes.map((_,index)=>index);
   for(const index of indices){
     const point=layout.nodes[index];
     if(layout.kind==='comets')at(explorer,180);
@@ -559,9 +653,28 @@ for(const [chapter,level] of LEVELS.entries())test(`secret reward is earned: ${l
     }
     at(explorer,point.x,point.y);
     const action=layout.actions?.[index]??({break:'attack',kitchen:'attack',comets:'dash'}[layout.kind]??'use');
-    step(game,[layout.kind==='collect'?{}:{[action]:true}],delta);
+    step(game,[['collect','plates'].includes(layout.kind)?{}:{[action]:true}],delta);
+    if(layout.kind==='break'){
+      assert.ok(room.cracked.includes(index)&&!room.progress.includes(index));
+      run(game,.4);at(explorer,point.x,point.y);step(game,[{attack:true}],delta);
+    }
+    if(layout.kind==='scales'){
+      assert.equal(explorer.bag,index);
+      run(game,.3);at(explorer,layout.chest.x);step(game,[{use:true}],delta);
+      assert.equal(room.weight,index===1?2:5);
+    }
     if(layout.kind==='forgery'&&index===0)assert.equal(room.ready,false);
-    if(layout.kind==='scales'&&room.weight===6)assert.equal(room.ready,false);
+  }
+  if(['mirror','forgery'].includes(layout.kind)){
+    assert.equal(room.ready,false);
+    for(const enemy of game.enemies){
+      for(let hit=0;hit<8&&enemy.hp;hit++){
+        run(game,.4);
+        at(explorer,enemy.x-35,enemy.y);
+        step(game,[{right:true,attack:true}],delta);
+      }
+      assert.equal(enemy.hp,0);
+    }
   }
   run(game,.33);at(explorer,layout.chest.x,layout.chest.y);step(game,[{use:true}],delta);
   assert.ok(room.got);assert.deepEqual(save.secrets,[chapter]);
@@ -591,7 +704,8 @@ test('returning to a previously cleared baggage car grants the new weapon once a
   const game=createGame(save,1,1,true);
   const use=x=>{const cat=game.players[0];cat.mo=0;at(cat,x);step(game,[{use:true}],delta);};
   use(game.layout.door);assert.equal(game.room.got,false);
-  use(245);use(593);use(677);
+  const {nodes,chest}=game.room.layout;
+  use(nodes[0].x);use(chest.x);use(nodes[3].x);use(chest.x);use(chest.x);
   assert.deepEqual(save.gearFound,['disc','punch']);assert.equal(save.gear[0].weapon,'disc');
   assert.equal(game.snacks,0);use(87);use(game.layout.door);assert.equal(game.room.got,true);
 });
@@ -599,7 +713,8 @@ test('returning to a previously cleared baggage car grants the new weapon once a
 test('bridge cache requires both players to weigh down their own platforms',()=>{
   const game=createGame(defaultSave(),2,4,true);game.save.huntOpened.push(4);at(game.players[0],game.layout.door);step(game,[{use:true}],delta);
   at(game.players[0],305);step(game,[{use:true}],delta);assert.equal(game.room.ready,false);
-  at(game.players[1],534);step(game,[],delta);assert.equal(game.room.ready,true);
+  at(game.players[1],1060);run(game,.5);assert.equal(game.room.ready,false);
+  run(game,.55);assert.equal(game.room.ready,true);
 });
 
 

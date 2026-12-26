@@ -1,12 +1,13 @@
+import {finishProp,nearbyCrate,PROP_HINTS} from './props.js';
 import {STORY_AUDIO} from './story-audio.js';
 import {makeNightVoice,dialogueChannel} from './night-voice.js';
 import {HUNTS,clueFeedback} from './hunts.js';
-import {BRANCH_DOOR,secretLayout} from './districts.js';
+import {BRANCH_DOOR,SIGNAL_ACTIONS,secretLayout} from './districts.js';
 import {arenaHint} from './combat.js';
 import {paintBackdrop,whenCostumesReady} from './art.js';
 import {SUN_CIRCUITS,flipLights,darkCircuit,ACTS,MORNING,LAST_MORNING,storyEcho,storyEpilogue,RADIO_REPORTS,NIGHT_LOG,CASES,caseMarker,endingText,theories,validTheory} from './story.js';
 import {assignPads,mapPad,readPads} from './gamepad.js';
-import {activeGear,ARTIFACTS,ACTIONS,ARENA_FLAG,collect,COURT_SKINS,END,GEAR,GEAR_SLOTS,KEY_DEFAULTS,LEVELS,loadSave,MID_FLAG,persist,SKINS} from './data.js';
+import {activeGear,ARTIFACTS,ACTIONS,CROSSING_FLAG,ARENA_FLAG,collect,COURT_SKINS,END,GEAR,KEY_DEFAULTS,LEVELS,loadSave,MID_FLAG,persist,SKINS} from './data.js';
 import {choosePlan,createGame,enterVertical,step} from './engine.js';
 import {VERTICAL_LEVELS} from './vertical.js';
 import {cat,outfitDraw,render} from './render.js';
@@ -42,7 +43,111 @@ function playerTabs(panel){
   }
   return players;
 }
-let gearSlot='weapon';
+const gearEffects={
+  bolt:['⚡','Быстрая молния'],
+  fan:['🌙','3 лезвия ↗ → ↘'],
+  punch:['🎫','Бьёт весь ряд'],
+  siphon:['☁️','Останавливает врага'],
+  disc:['🥏','Летит обратно ↩'],
+  ball:['🏀','2 отскока от пола'],
+  dawn:['🛡️','Щит со старта'],
+  spring:['⬆️','Первый прыжок выше'],
+  comet:['☄️','Рывок после 2 прыжков'],
+  hat:['🎩'],glasses:['👓'],tie:['🎀'],shoes:['👟']
+};
+const gearPlayers=['Искра','Шустрик'];
+
+function gearChoice(player,slot,id,label){
+  const gear=save.gear[player];
+  const chosen=(gear[slot]??null)===id;
+  const pick=button('',()=>{
+    if(chosen||!id)delete gear[slot];
+    else gear[slot]=id;
+    if(game?.arenaTrial)game.save.gear=structuredClone(save.gear);
+    write();
+    show('gear');
+  },id?'gear-pick':'gear-cat');
+  pick.dataset.player=player;
+  pick.dataset.equip=id??slot;
+  pick.setAttribute('aria-pressed',chosen);
+  pick.setAttribute('aria-label',gearPlayers[player]+' · '+label);
+  return pick;
+}
+
+function gearPortrait(player){
+  const skin=save.skins[player],innate=SKINS[skin][5];
+  const power=innate?GEAR[innate].name:player?'Две звезды → ↗':'Дальняя звезда';
+  const pick=gearChoice(player,'weapon',null,'Суперсила · '+power);
+  const preview=document.createElement('canvas');
+  preview.width=248;
+  preview.height=188;
+  const paint=()=>{
+    const pencil=preview.getContext('2d');
+    pencil.setTransform(2,0,0,2,124,172);
+    pencil.clearRect(-62,-86,124,94);
+    cat(pencil,0,0,1,skin);
+    outfitDraw(pencil,activeGear(save,player),1,skin);
+  };
+  paint();
+  whenCostumesReady(paint);
+  const caption=document.createElement('span');
+  caption.textContent=(player+1)+' · '+gearPlayers[player];
+  const detail=document.createElement('small');
+  detail.textContent=power;
+  caption.append(detail);
+  pick.append(preview,caption);
+  return pick;
+}
+
+function gearPanel(){
+  el('panel-title').textContent='Экипировка';
+  const heroes=section('gear-heroes');
+  heroes.append(gearPortrait(0),gearPortrait(1));
+  body.append(heroes);
+  const weapons=section('gear-list'),extras=section('gear-list');
+  body.append(weapons,extras);
+  for(const [list,title,slot] of [[weapons,'Оружие','weapon'],[extras,'Артефакты','charm'],[extras,'Для красоты',null]]){
+    const heading=document.createElement('strong');
+    heading.textContent=title;
+    if(slot==='weapon'){
+      const tip=document.createElement('small');
+      tip.textContent='Нажми на котика для суперсилы';
+      heading.append(tip);
+    }
+    list.append(heading);
+    for(const [id,item] of Object.entries(GEAR)){
+      if(slot?item.slot!==slot:['weapon','charm'].includes(item.slot))continue;
+      const row=section('gear-row');
+      const [symbol,effect]=gearEffects[id];
+      const icon=document.createElement('span');
+      icon.textContent=symbol;
+      icon.setAttribute('aria-hidden','true');
+      const label=section('gear-label');
+      label.textContent=item.name;
+      if(effect){
+        const hint=document.createElement('small');
+        hint.textContent=effect;
+        label.append(hint);
+      }
+      row.append(icon,label);
+      row.title=item.info||item.name;
+      if(item.starter||save.gearFound.includes(id)){
+        for(const player of [0,1]){
+          const pick=gearChoice(player,item.slot,id,item.name);
+          pick.textContent=player+1;
+          row.append(pick);
+        }
+      }else{
+        const lock=section('gear-lock');
+        lock.textContent='🔒 '+(item.circuit?'3 схемы':(item.cache?'Тайник ':'Глава ')+(item.level+1));
+        row.title+=' · '+(item.circuit?'Тайная линия':LEVELS[item.level].name);
+        row.append(lock);
+      }
+      list.append(row);
+    }
+  }
+  if(game)body.append(button('Вернуться в игру',close,'action-button primary'));
+}
 function show(name){
   const previous=name===activePanel&&dialog.open?Array.from(body.querySelectorAll('button,input')).indexOf(document.activeElement):-1;
   dialog.dataset.screen=name;
@@ -82,50 +187,12 @@ function show(name){
       const skin=SKINS[id];
       const chosen=save.skins[selectPlayer]===id, unlocked=!!skin[5]||save.unlocked.includes(id);
       const card=button('',()=>{save.skins[selectPlayer]=id;if(game?.arenaTrial)game.save.skins=[...save.skins];write();audio.play('pickup');show('skins');},'skin');card.disabled=!unlocked;card.setAttribute('aria-pressed',chosen);
-      const portrait=document.createElement('canvas');portrait.width=116;portrait.height=102;portrait.setAttribute('aria-hidden','true');const paint=()=>{const pencil=portrait.getContext('2d');pencil.clearRect(0,0,116,102);cat(pencil,61,94,1.12,id);};paint();whenCostumesReady(paint);
+      const portrait=document.createElement('canvas');portrait.width=232;portrait.height=204;portrait.setAttribute('aria-hidden','true');const paint=()=>{const pencil=portrait.getContext('2d');pencil.setTransform(2,0,0,2,0,0);pencil.clearRect(0,0,116,102);cat(pencil,61,94,1.12,id);};paint();whenCostumesReady(paint);
       const title=document.createElement('span');title.textContent=skin[0];const tag=document.createElement('small');tag.textContent=skin[5]?skin[4]:chosen?'Выбран':unlocked?'Открыт':skin[4];card.append(portrait,title,tag);grid.append(card);
     }body.append(grid);
     if(game)body.append(button('Вернуться в игру',close,'action-button primary'));
   }
-  if(name==='gear'){
-    el('panel-title').textContent='Экипировка';
-    const innate=SKINS[save.skins[selectPlayer]][5];
-    body.append(playerTabs('gear'),paragraph(innate?'Суперсила костюма · '+GEAR[innate].name:selectPlayer===0?'Искра: дальняя звезда.':'Шустрик: две звезды — прямо и вверх.'));
-    const preview=document.createElement('canvas'),paint=()=>{
-      const pencil=preview.getContext('2d');pencil.clearRect(0,0,124,94);pencil.save();pencil.translate(62,86);
-      cat(pencil,0,0,1,save.skins[selectPlayer]);outfitDraw(pencil,activeGear(save,selectPlayer),1);pencil.restore();
-    };
-    preview.width=124;preview.height=94;preview.setAttribute('aria-label','Выбранный наряд');body.append(preview);paint();whenCostumesReady(paint);
-    const tabs=section('gear-slots');
-    body.append(tabs);
-    const grid=section('case-grid gear-grid');
-    for(const [slot,title] of Object.entries(GEAR_SLOTS)){
-      const tab=button(title,()=>{gearSlot=slot;show('gear');});
-      tab.setAttribute('aria-pressed',gearSlot===slot);
-      tabs.append(tab);
-      if(slot!==gearSlot)continue;
-      const card=section('case-card');
-      const choices=section('panel-actions');
-      const equip=id=>{if(id)save.gear[selectPlayer][slot]=id;else delete save.gear[selectPlayer][slot];
-        if(game?.arenaTrial)game.save.gear=structuredClone(save.gear);
-        write();show('gear');
-        body.querySelector(`[data-equip="${id??slot}"]`)?.focus({preventScroll:true});};
-      const base=button(slot==='weapon'?'Суперсила':'Без предмета',()=>equip(null));base.dataset.equip=slot;base.setAttribute('aria-pressed',!save.gear[selectPlayer][slot]);choices.append(base);
-      for(const [id,item] of Object.entries(GEAR))if(item.slot===slot){
-        const found=item.starter||save.gearFound.includes(id),pick=button(`${item.icon} ${item.name}`,()=>equip(id));
-        pick.dataset.equip=id;pick.disabled=!found;pick.setAttribute('aria-pressed',save.gear[selectPlayer][slot]===id);choices.append(pick);
-        const hint=found||id==='dawn'?item.info:`Найдите: ${LEVELS[item.level].name}${item.cache?' · в тайнике':''}.`;
-        if(hint){
-          const description=document.createElement('small');
-          description.textContent=hint;
-          pick.title=hint;
-          pick.append(description);
-        }
-      }
-      card.append(choices);grid.append(card);
-    }
-    body.append(grid);if(game)body.append(button('Вернуться в игру',close,'action-button primary'));
-  }
+  if(name==='gear')gearPanel();
   if(name==='circuit')circuitPanel();
   if(name==='secrets'){
     circuitLink();
@@ -395,8 +462,9 @@ function episode(){
   const index=game.index,entry=NIGHT_LOG[index];
   el('panel-title').textContent=entry.title;
   const frame=section('episode-frame'),art=document.createElement('canvas');
-  art.width=1000;art.height=260;
+  art.width=2000;art.height=520;
   const pencil=art.getContext('2d');
+  pencil.scale(2,2);
   const paint=()=>{
     pencil.clearRect(0,0,1000,260);
     paintBackdrop(pencil,index,1000,800,false,0,260);
@@ -440,6 +508,7 @@ function checkpoint(){
   const picked=game.layout.snacks.flatMap((item,i)=>item.got?[i]:[]);
   const defeated=game.enemies.flatMap((enemy,i)=>enemy.hp?[]:[i]);
   save.run={snacks:game.snacks,picked,defeated,branchCleared:game.branchCleared,count:game.count,index:game.index,checkpoint:game.checkpoint>=MID_FLAG,arena:game.checkpoint===ARENA_FLAG};
+  if(game.checkpoint===CROSSING_FLAG)save.run.lit=[...game.lit];
   if(room?.layout.kind==='vertical')save.run.vertical={section:room.layout.id,flag:room.flag};
   write();
 }
@@ -452,6 +521,9 @@ function start(count,index=0,free=false,flag=false,vertical=null,trial=false,are
       if(Array.isArray(run.picked))game.layout.snacks.forEach((item,i)=>{item.got=run.picked.includes(i);});
       game.beacons=game.layout.snacks.filter(item=>item.got&&item.beacon).length;
       if(Array.isArray(run.defeated))game.enemies.forEach((enemy,i)=>{if(run.defeated.includes(i))enemy.hp=0;});
+      if(flag==='crossing'&&Array.isArray(run.lit)){
+        game.layout.signals.forEach((point,i)=>{if(run.lit.includes(i))finishProp(game,i);});
+      }
       if(run.branchCleared){
         game.branchCleared=true;
         game.layout.circuit.targets.forEach((point,i)=>{if(point.x<2390)game.goals.add(i);});
@@ -486,7 +558,7 @@ function sync(){
     const room=game.room,task=room.layout;
     if(room.got)objective='Сокровище найдено. Действие у двери слева — выход.';
     else if(room.ready)objective='Сундук открыт! Подойдите и нажмите «Действие».';
-    else if(task.kind==='scales')objective=`${task.hint} Вес · ${room.weight||0}/5 кг`;
+    else if(room.objective)objective=room.objective;
     else objective=task.hint+(room.progress.length?(' · '+room.progress.length+'/'+task.nodes.length):'');
   }
   else if(game.free)objective=save.mornings.includes(game.index)?'Утренний эфир записан · смените район на карте':
@@ -496,12 +568,36 @@ function sync(){
   else if(!game.free&&Math.abs(lead.x-caseMarker(game.index))<62&&lead.y>370&&(!boss?.active||boss.dead))objective='Действие у терминала ▤ — изучить улику.';
   else if(furthest>END-135||boss?.dead||!boss&&furthest>ARENA_FLAG)objective='Подойдите к порталу → и нажмите «Действие».';
   else if(game.branch&&game.players.some(cat=>cat.hp&&Math.abs(cat.x-BRANCH_DOOR)<54&&cat.y>432))objective=`${game.branch.name} · «Действие» у входа или продолжайте по основному пути.`;
+  else if(furthest>=CROSSING_FLAG){
+    const {signals,crossing}=game.layout;
+    const missing=signals.findIndex((point,i)=>!game.lit.has(i));
+    const direction=missing>=0&&signals[missing].x<furthest-46?'←':'→';
+    const prop=game.layout.props[missing];
+    const alternative=missing===1?'':' или наверху — '+SIGNAL_ACTIONS[crossing.upper].toLowerCase();
+    const hint=prop?PROP_HINTS[prop.kind]+alternative:'';
+    objective=missing<0?'Путь открыт · к арене →':
+      crossing.name+' · '+game.lit.size+'/'+signals.length+' · '+hint+' · '+direction+' №'+(missing+1);
+    for(const cat of game.players){
+      if(!cat.hp||cat.grip!=null)continue;
+      const keys=save.keys[cat.id];
+      const use='Действие ('+keyName(keys.use)+')';
+      const wheel=game.layout.props.find(item=>item.kind==='wheel'&&item.turns<3&&Math.abs(item.x-cat.x)<=65&&cat.y>=item.y-63);
+      let tip;
+      if(cat.cargo)tip=use+' — поставить на землю или ящик · Лапка ('+keyName(keys.attack)+') — бросить';
+      else if(wheel)tip='Вентиль · нажимайте '+use+' до трёх огоньков · '+wheel.turns+'/3';
+      else if(nearbyCrate(game,cat))tip=use+' — поднять ящик';
+      if(tip){
+        objective=crossing.name+' · '+game.lit.size+'/'+signals.length+' · '+tip;
+        break;
+      }
+    }
+  }
   else if(furthest>=1560){
     const {goal,targets,kind}=game.layout.circuit;
     const remaining=game.deadline?' · '+(game.deadline-game.time).toFixed(1)+' с':'';
     const charge=kind==='drain'?Math.max(...game.players.map(cat=>cat.drainTime||0)):0;
     const meter=charge?' · '+Math.floor(charge*100)+'%':'';
-    objective=game.goals.size===targets.length?'Путь открыт · к арене →':
+    objective=game.goals.size===targets.length?'Путь открыт · к механизмам →':
       `${goal} · ${game.goals.size}/${targets.length}${remaining}${meter}`;
   }
 
@@ -602,7 +698,8 @@ function events(){
       checkpoint();
       if(!game.free&&!game.arenaTrial&&!game.verticalTrial&&save.decisions[game.index]==null)show('episode');
     }
-    if(event.type==='arena')checkpoint();
+    if(['arena','crossing','lantern'].includes(event.type))checkpoint();
+    if(event.type==='lantern')audio.play('pickup');
     if(event.type==='cleared'&&!game.arenaTrial){
       storySay(4);
       toast(event.text,10000);
@@ -619,8 +716,13 @@ function events(){
 }
 function draw(){
   const width=canvas.clientWidth,height=canvas.clientHeight;if(!width||!height)return;
-  const ratio=Math.min(devicePixelRatio||1,2);
-  if(!view||view.width!==width||view.height!==height){canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);view={width,height};}
+  const ratio=Math.max(1,Math.min(3,Math.max(1.5,devicePixelRatio||1),Math.sqrt(8294400/(width*height))));
+  if(!view||view.width!==width||view.height!==height||view.ratio!==ratio){
+    canvas.width=Math.round(width*ratio);
+    canvas.height=Math.round(height*ratio);
+    ctx.imageSmoothingQuality='medium';
+    view={width,height,ratio};
+  }
   ctx.setTransform(ratio,0,0,ratio,0,0);render(ctx,game,width,height);
 }
 function padNavigation(){
@@ -671,7 +773,7 @@ el('journal').onclick=()=>show('journal');el('close').onclick=close;el('pause').
 el('coach').onclick=repeatCoach;
 el('sound').onclick=()=>{save.muted=!save.muted;if(save.muted){stopCoach();}audio.update();write();refresh();};
 for(const item of document.querySelectorAll('[data-panel]'))item.onclick=()=>show(item.dataset.panel);
-for(const item of document.querySelectorAll('[data-action]'))item.onclick=()=>{const action=item.dataset.action;if(action==='city')show('city');else if(action==='continue'&&save.run)start(save.run.count,save.run.index,false,save.run.arena?'arena':save.run.checkpoint,save.run.vertical);else if(action==='new'||action==='coop'){if(save.run||save.ending||save.mornings.length)show('restart');else newAdventure(action==='coop'?2:1);}};
+for(const item of document.querySelectorAll('[data-action]'))item.onclick=()=>{const action=item.dataset.action;if(action==='city')show('city');else if(action==='continue'&&save.run)start(save.run.count,save.run.index,false,save.run.arena?'arena':Array.isArray(save.run.lit)?'crossing':save.run.checkpoint,save.run.vertical);else if(action==='new'||action==='coop'){if(save.run||save.ending||save.mornings.length)show('restart');else newAdventure(action==='coop'?2:1);}};
 refresh();requestAnimationFrame(loop);
 
 

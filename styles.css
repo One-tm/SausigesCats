@@ -63,7 +63,6 @@
 .log-entry{border-left:3px solid #9ee9db;margin-bottom:8px}
 @media(max-height:480px){#toast.field-log{top:38px;padding:6px 10px;width:min(420px,75%);font-size:.73rem}}
 .action-button[aria-pressed=true]{border-color:var(--amber);color:var(--amber)}
-.gear-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,264px),1fr))}.gear-grid .panel-copy{font-size:.77rem;margin:.35rem 0}.gear-grid .panel-actions{margin:6px 0 0}.gear-grid .action-button{min-height:36px;padding:7px 9px}
 dialog.episode {width:min(740px,calc(100% - 20px));background:linear-gradient(150deg,#223451,#101628 70%);border-color:#556484}
 .episode .dialog-top small {display:none}
 .episode .dialog-top {align-items:center;margin-bottom:12px}
@@ -98,18 +97,6 @@ dialog[data-screen] .dialog-top{align-items:center;margin-bottom:8px}
 .skin{min-height:0;padding:7px 3px;line-height:1.15;overflow-wrap:anywhere}
 .skin canvas{max-height:17dvh;object-fit:contain}
 .skin[aria-pressed=true]{background:radial-gradient(ellipse at top,#53505f,#2e3546);box-shadow:inset 0 0 0 1px var(--amber)}
-.gear-slots,.gear-grid .panel-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.gear-slots{grid-template-columns:repeat(6,minmax(0,1fr));margin-bottom:8px}
-.gear-slots button{padding:8px 3px;border-radius:8px;border:1px solid var(--line);font-size:.77rem}
-.gear-slots [aria-pressed=true]{background:var(--amber);color:#192238}
-.gear-grid .panel-actions{margin:0}
-.gear-grid .action-button{display:grid;align-content:center;gap:3px}
-.gear-grid small{font-weight:normal;color:var(--muted)}
-.gear-grid .action-button:disabled{opacity:.72}
-[data-screen=gear] #panel-body{display:grid;grid-template-columns:1fr auto;align-items:center}
-[data-screen=gear] #panel-body>canvas{grid-column:2;grid-row:1/3;max-height:14dvh;object-fit:contain}
-[data-screen=gear] #panel-body>p{margin:0 0 6px}
-[data-screen=gear] :is(.gear-slots,.gear-grid){grid-column:1/-1}
 [data-screen=controls] #panel-body>.action-button{display:inline-flex;margin:8px 6px 0 0}
 .key-grid button{min-height:clamp(26px,5.5dvh,43px);padding:4px 8px;justify-content:center}
 #night-setup:has(:is(#night-bindings,#night-wardrobe):not([hidden])){
@@ -133,11 +120,6 @@ dialog[data-screen] .dialog-top{align-items:center;margin-bottom:8px}
   .skin{font-size:.7rem}
   .skin canvas{max-height:10dvh}
   .skin small{font-size:.6rem}
-  .gear-slots{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .gear-grid .panel-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .gear-grid .action-button{font-size:.72rem;padding:5px}
-  .gear-grid .case-card{padding:5px}
-  [data-screen=gear] #panel-body>canvas{width:85px}
   #night-wardrobe .night-look-grid button{font-size:.66rem;overflow-wrap:anywhere}
   #night-wardrobe .night-look-grid small{font-size:.58rem}
   #night-setup .panel-actions button{font-size:.73rem;min-height:32px;padding:5px 8px}
@@ -149,8 +131,7 @@ dialog[data-screen] .dialog-top{align-items:center;margin-bottom:8px}
   dialog[data-screen] .dialog-top{margin-bottom:4px}
   dialog[data-screen] .panel-actions{margin:4px 0}
   dialog[data-screen] :is(.switch,.action-button){font-size:.73rem;min-height:28px;padding:4px 7px}
-  [data-screen=controls] .panel-copy,[data-screen=gamepad] .panel-copy,[data-screen=gear] .panel-copy{font-size:.72rem;margin:5px 0}
-  .gear-slots button{font-size:.68rem;padding:5px 2px}
+  [data-screen=controls] .panel-copy,[data-screen=gamepad] .panel-copy{font-size:.72rem;margin:5px 0}
   .skin{font-size:.68rem;padding:3px;gap:2px}
   .skin small{font-size:.58rem}
   #night[data-screen=setup] :is(.night-brief,.night-keys,.night-head small){display:none}
@@ -166,9 +147,6 @@ dialog[data-screen] .dialog-top{align-items:center;margin-bottom:8px}
   dialog[data-screen=controls] .key-grid button{min-height:22px;padding:2px}
   .skin-grid{grid-template-columns:repeat(7,minmax(0,1fr))}
   .skin canvas{max-height:12dvh}
-  .gear-slots{grid-template-columns:repeat(6,minmax(0,1fr))}
-  .gear-grid .panel-actions{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
-  .gear-grid .action-button small{font-size:.57rem}
   #night-bindings{grid-template-columns:repeat(3,minmax(0,1fr))}
   #night-bindings button{font-size:.67rem}
   #night-wardrobe .night-look-grid{grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
@@ -179,7 +157,70 @@ dialog[data-screen] .dialog-top{align-items:center;margin-bottom:8px}
   #night-setup:has(:is(#night-wardrobe,#night-bindings):not([hidden])) .panel-actions button:not(#night-config,#night-dress){display:none}
   #night-setup:has(:is(#night-wardrobe,#night-bindings):not([hidden])) .night-command{padding:6px}
   #night-wardrobe .night-look-grid button{padding:3px 1px}
-  #night-wardrobe .night-look-grid small,.gear-grid .action-button small{display:none}
+  #night-wardrobe .night-look-grid small{display:none}
   .skin canvas{width:6.25dvh;max-height:6.25dvh}
-  [data-screen=gear] .case-card{padding:4px}
+}
+
+dialog[data-screen=gear]{
+  width:min(980px,98vw);max-width:98vw;max-height:99dvh;
+  padding:clamp(5px,1.6dvh,16px);
+  background:linear-gradient(155deg,#253653,#10182c 72%);
+}
+dialog[data-screen=gear] .dialog-top{height:clamp(26px,6dvh,45px);margin-bottom:0}
+[data-screen=gear] .dialog-top small{display:none}
+[data-screen=gear] h2{font-size:clamp(19px,4dvh,32px)}
+[data-screen=gear] #panel-body{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  height:min(86dvh,715px);gap:clamp(3px,1dvh,9px) 2%;
+  grid-template-rows:16% 1fr;
+  font-size:clamp(11px,min(2.5dvh,1.72vw),17px);
+}
+.gear-heroes{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:2%;min-height:0}
+[data-player="0"]{--player:var(--amber)}
+[data-player="1"]{--player:var(--mint)}
+.gear-cat,.gear-pick{
+  display:flex;align-items:center;justify-content:center;gap:4%;
+  padding:0;border-radius:.65em;border:1px solid var(--player);color:var(--player);
+  background:#162239;min-height:0;
+}
+.gear-cat{font-size:1.15em;background:linear-gradient(115deg,#344565,#15213a)}
+.gear-cat canvas{height:100%;width:32%;object-fit:contain;min-height:0}
+.gear-cat small,.gear-label small{display:block;font-size:.86em;line-height:1.1}
+.gear-cat[aria-pressed=true],.gear-pick[aria-pressed=true]{background:var(--player);color:#14213a}
+.gear-cat[aria-pressed=true] span:before,.gear-pick[aria-pressed=true]:before{content:'✓ '}
+.gear-list{display:grid;grid-template-rows:auto repeat(6,minmax(0,1fr));gap:clamp(2px,.65dvh,6px)}
+.gear-list strong small{float:right;color:var(--muted);font-size:.77em;font-weight:normal}
+.gear-list:last-of-type{grid-template-rows:auto repeat(3,minmax(0,1fr)) auto repeat(4,minmax(0,1fr))}
+.gear-list strong{color:var(--amber);align-self:center;line-height:1.25;font-size:1.1em}
+.gear-row{
+  display:grid;grid-template-columns:11% 1fr 14% 14%;gap:1.4%;align-items:center;
+  padding:0 1.5% 0 0;background:#263652;border-radius:.65em;
+}
+.gear-row>span{text-align:center;font-size:1.55em}
+.gear-label{font-weight:bold;line-height:1.1}
+.gear-label small{color:#acede1;font-weight:normal}
+.gear-lock{grid-column:3/5;text-align:center;color:#d0d6ed;font-size:.88em}
+.gear-pick{height:82%;font-size:1.1em}
+.gear-pick:focus-visible,.gear-cat:focus-visible{outline-offset:0;outline-color:white}
+[data-screen=gear] #panel-body>.action-button{position:absolute;top:1.6dvh;right:60px;min-height:25px;padding:4px 9px}
+@media(max-width:600px) and (orientation:portrait){
+  [data-screen=gear] #panel-body{
+    height:88dvh;grid-template-columns:1fr;grid-template-rows:10% 6fr 7fr;
+    font-size:clamp(11px,min(1.95dvh,3.8vw),16px);gap:.5dvh;
+  }
+  .gear-list{gap:.35dvh}
+  .gear-cat{font-size:1em;gap:0}
+  .gear-cat canvas{width:29%}
+  dialog[data-screen=gear] .dialog-top .icon{width:32px;height:32px}
+  [data-screen=gear] #panel-body>.action-button{right:47px;font-size:10px}
+}
+@media(max-height:460px){
+  dialog[data-screen=gear] .dialog-top{position:absolute;inset:5px 6px auto;pointer-events:none}
+  dialog[data-screen=gear] .dialog-top h2{display:none}
+  [data-screen=gear] #close{pointer-events:auto}
+  [data-screen=gear] #panel-body{height:94dvh;grid-template-rows:14% 1fr;font-size:clamp(11px,3.2dvh,14px)}
+  .gear-heroes{margin-right:42px}
+  .gear-cat canvas{width:22%}
+  .gear-cat small{display:inline;margin-left:6px}
+  [data-screen=gear] #panel-body>.action-button{display:none}
 }

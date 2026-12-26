@@ -4,7 +4,7 @@ import {mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {GAME_VERSION} from '../src/version.js';
-import {LEVELS} from '../src/data.js';
+import {GEAR,LEVELS} from '../src/data.js';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||undefined});
@@ -69,9 +69,13 @@ async function checkKeyboardMenus(page){
       assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).skins[1]),12);
     }
     if(name==='gear'){
-      await reach('[data-equip=bolt]');
+      assert.equal(await page.locator('.gear-row').count(),Object.keys(GEAR).length);
+      await reach('[data-equip=bolt][data-player="1"]');
       await press('Enter');
       assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).gear[1].weapon),'bolt');
+      await page.locator('[data-equip=fan][data-player="0"]').click();
+      await page.locator('[data-equip=fan][data-player="0"]').click();
+      assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).gear),[{}, {weapon:'bolt'}]);
     }
     await press('Escape');
     await page.locator('#dialog').waitFor({state:'hidden'});
@@ -211,6 +215,34 @@ async function checkGameplay(page,mobile){
   }
   assert.match(await park.locator('#objective').innerText(),/Путь открыт/);
   await walk(560);
+  const lanterns=()=>park.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).run.lit);
+  assert.deepEqual(await lanterns(),[]);
+  await walk(1160);
+  await park.keyboard.down('f');
+  await park.clock.runFor(450);
+  await park.keyboard.up('f');
+  assert.deepEqual(await lanterns(),[0]);
+  await park.reload();
+  await park.getByRole('button',{name:'Продолжить'}).click();
+  await park.clock.runFor(90);
+  assert.match(await park.locator('#objective').innerText(),/аллея · 1\/3/);
+  await walk(1520);
+  await park.keyboard.press('w');
+  await walk(1740);
+  await park.screenshot({path:'docs/screenshots/park-lanterns.png'});
+  await walk(790);
+  assert.deepEqual(await lanterns(),[0,1]);
+  await park.keyboard.press('w');
+  await walk(280);
+  await park.keyboard.press('w');
+  await walk(1810);
+  await park.clock.runFor(250);
+  for(let turn=0;turn<3;turn++){
+    await park.keyboard.press('s');
+    await park.clock.runFor(290);
+  }
+  assert.deepEqual(await lanterns(),[0,1,2]);
+  await walk(1820);
   assert.equal(await park.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')).run.arena),true);
   for(const [index,name] of [[3,'Приёмная шахта'],[5,'Пожарная лестница']]){
     await park.evaluate(i=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run:{count:1,index:i,checkpoint:true}})),index);
@@ -844,7 +876,7 @@ async function checkBasketball(){
   await page.getByRole('button',{name:'Скины',exact:true}).click();
   await page.getByRole('button',{name:/Команда «Искры»/}).click();await page.locator('#close').click();
   await page.getByRole('button',{name:'Экипировка',exact:true}).click();
-  await page.getByRole('button',{name:/Баскетбольный мяч/}).click();
+  await page.getByRole('button',{name:/Искра · Баскетбольный мяч/}).click();
   await page.locator('#dialog').evaluate(dialog=>{dialog.scrollTop=0;});
   await page.screenshot({path:'docs/screenshots/gear-2d.png'});
   const save=await page.evaluate(()=>JSON.parse(localStorage.getItem('sausage-cats-v1')));

@@ -1,4 +1,5 @@
-import {ARENA_OFFSET,ARTIFACTS,END,FLOOR} from './data.js';
+import {ARENA_FLAG,ARENA_OFFSET,ARTIFACTS,END,FLOOR} from './data.js';
+import {makeProps} from './props.js';
 import {verticalLayout} from './vertical.js';
 
 const plank=(x,y,w,options={})=>({x,y,w,...options});
@@ -125,6 +126,46 @@ const circuitRoutes=[
     targets:[node(1818,380,'✹'),node(2200,287,'ϟ'),node(2630,365,'»')]
   }
 ];
+export const SIGNAL_GATE=ARENA_FLAG-90;
+export const SIGNAL_ACTIONS={
+  touch:'Касание',land:'Прыжок сверху',rise:'На взлёте',dash:'Рывок',
+  attack:'Лапка',special:'Магия',still:'Замрите'
+};
+const crossings=[
+  {name:'Светлячковая аллея',upper:'touch',
+    heights:[310,243,290],floor:[[2880,3330],[3440,3890],[4010,ARENA_FLAG]],
+    steps:[plank(3000,380,115),plank(3420,325,145,{lift:40}),plank(3960,310,132,{motion:38}),plank(4470,368,96)]},
+  {name:'Маневровые пути',upper:'land',
+    heights:[330,290,330],floor:[[2880,ARENA_FLAG]],
+    hazards:[hazard(3010,125,'train',3),hazard(3390,215,'train',3.3,1),hazard(3920,236,'train',3,2),hazard(4420,100,'train',2.8)],
+    steps:[plank(3040,395,93),plank(3410,330,138,{motion:65}),plank(3960,315,145,{motion:75})]},
+  {name:'Уличный концерт',upper:'attack',
+    heights:[245,320,215],floor:[[2880,3070],[3120,3400],[3550,3900],[4100,ARENA_FLAG]],
+    springs:[3030,3370,3860],steps:[plank(3450,312,92,{crumble:true}),plank(3960,337,85)]},
+  {name:'Паровые шлюзы',upper:'rise',
+    heights:[285,265,305],floor:[[2880,3320],[3590,3890],[4130,ARENA_FLAG]],
+    zones:[3010,3490,4030].map(x=>({x,w:86,lift:-695,kind:'steam'})),
+    steps:[plank(3390,380,130,{lift:34}),plank(3920,352,108,{motion:18})]},
+  {name:'Подвесные люльки',upper:'dash',
+    heights:[300,230,290],floor:[[2880,3060],[3140,3320],[3650,3860],[4170,4390],[4550,ARENA_FLAG]],
+    zones:[{x:3020,w:1450,force:88,kind:'wind'}],
+    steps:[plank(3010,347,118),plank(3420,351,150,{lift:64}),plank(3960,334,142,{lift:58}),plank(4430,374,115)]},
+  {name:'Воздушная почта',upper:'rise',
+    heights:[275,230,260],floor:[[2880,3420],[3630,3980],[4190,ARENA_FLAG]],
+    springs:[3070,3400,3960],steps:[plank(3490,309,94,{crumble:true}),plank(4000,338,95,{crumble:true})]},
+  {name:'Зал тишины',upper:'still',
+    heights:[292,210,310],floor:[[2880,ARENA_FLAG]],
+    hazards:[hazard(2990,180,'scanner',2.9),hazard(3300,360,'scanner',3.4,1),hazard(3850,337,'scanner',3.2,2),hazard(4370,155,'scanner',2.6)],
+    steps:[plank(3010,373,100,{crumble:true}),plank(3430,270,115,{motion:66}),plank(3950,325,105,{crumble:true})]},
+  {name:'Линия сборки',upper:'special',
+    heights:[300,342,240],floor:[[2880,3510],[3650,4080],[4200,ARENA_FLAG]],
+    zones:[{x:3020,w:480,kind:'belt',force:154},{x:3660,w:410,kind:'belt',force:-148},{x:4200,w:320,kind:'belt',force:160}],
+    steps:[plank(3000,377,113,{lift:35}),plank(3440,245,115,{crumble:true}),plank(3960,335,140,{lift:70})]},
+  {name:'Расколотая корона',upper:'dash',
+    heights:[290,226,295],floor:[[2880,3020],[3130,3310],[3650,3850],[4190,4370],[4560,ARENA_FLAG]],
+    steps:[plank(3010,375,87,{crumble:true}),plank(3430,350,112,{crumble:true}),plank(3960,368,120,{crumble:true}),plank(4430,380,90,{crumble:true})]}
+];
+
 export const CIRCUIT_GATE=2810;
 export const BRANCH_DOOR=1600;
 const sideRoutes={
@@ -146,25 +187,91 @@ export function sideRoute(index){
 export function districtLayout(index){
  const layout=configs[index];
  const circuit=circuitRoutes[index];
+ const crossing=crossings[index];
+ const signals=crossing.heights.map((y,i)=>({x:3220+i*530,y}));
+ const props=makeProps(index,signals);
+ const balconies=signals.flatMap(({x,y},i)=>i===1&&props[i].kind!=='ladder'?[]:[plank(x-75,y,150)]);
  const arenaLedges=layout.ledges.filter(surface=>surface.x>=1500).map(surface=>({...surface,x:surface.x+ARENA_OFFSET}));
  const floor=layout.floor.map(([start,end])=>[start,Math.min(end,1730)]);
- floor.push(...circuit.floor,[2880,2205+ARENA_OFFSET]);
+ floor.push(...circuit.floor,...crossing.floor,[ARENA_FLAG,2205+ARENA_OFFSET]);
  const extras=index===0?[[505,245],[545,209],[591,177],[640,151],[950,342],[991,342],[1150,262],[1280,443]]:layout.ledges.slice(0,5).map(surface=>[surface.x+surface.w*.48,surface.y-24]);
  const snacks=[[126,443],[166,443],...extras,[1450,443],[1525,443],[END-115,443]].map(([x,y],i)=>({x,y,beacon:[2,1+extras.length,2+extras.length].includes(i)}));
  snacks.push(...circuit.ledges.filter(surface=>!circuit.targets.some(target=>target.y===surface.y&&Math.abs(target.x-surface.x-surface.w/2)<35)).map(surface=>({x:surface.x+surface.w/2,y:surface.y-25})));
- return {...layout,artifact:ARTIFACTS[index],circuit,springs:circuit.springs||[],platforms:[...layout.ledges.filter(surface=>surface.x<1500),...circuit.ledges,...arenaLedges,...ground(floor)],key:{x:layout.key[0],y:layout.key[1]},switches:layout.switches||[],hazards:[...(layout.hazards||[]),...(circuit.hazards||[])],zones:[...(layout.zones||[]),...(circuit.zones||[])],snacks};
+ for(const [i,{x,y}] of signals.entries()){
+   if(i===1&&props[i].kind!=='ladder')continue;
+   for(const dx of [-52,52])snacks.push({x:x+dx,y:y-26});
+ }
+ const pizza={x:1488,y:278,got:false};
+ const skyPrize={x:1700,y:68,got:false};
+ const perch=plank(pizza.x-63,pizza.y+28,126);
+ return {...layout,crossing,signals,props,pizza,skyPrize,artifact:ARTIFACTS[index],circuit,springs:[...(circuit.springs||[]),...(crossing.springs||[])],platforms:[...layout.ledges.filter(surface=>surface.x<1500),perch,...circuit.ledges,...crossing.steps,...balconies,...arenaLedges,...ground(floor)],key:{x:layout.key[0],y:layout.key[1]},switches:layout.switches||[],hazards:[...(layout.hazards||[]),...(circuit.hazards||[]),...(crossing.hazards||[])],zones:[...(layout.zones||[]),...(circuit.zones||[]),...(crossing.zones||[])],snacks};
 }
 const rooms=[
- {kind:'kitchen',name:'Корни фонарного дерева',hint:'На корнях кипят две кастрюли. Хлопните лапкой по каждой, когда подпрыгнет крышка.',nodes:[node(288,406,'Ⅰ'),node(470,342,'Ⅱ')],ledges:[plank(232,406,144),plank(404,342,142)],chest:[636,FLOOR],tint:'#ad744d'},
- {kind:'scales',name:'Вагон с запечатанным багажом',hint:'Лифт берёт ровно 5 кг. Действием ставьте и снимайте багаж.',nodes:[node(245,FLOOR,'1 кг'),node(419,402,'2 кг'),node(593,FLOOR,'4 кг')],weights:[1,2,4],ledges:[plank(350,402,138)],chest:[677,FLOOR],tint:'#6d93b7'},
- {kind:'sequence',name:'Репетиция неоновой вывески',hint:'Шифр: ✦ → ♪ → ☾. Нажимайте «Действие» у знаков.',nodes:[node(262,399,'♪'),node(416,FLOOR,'✦'),node(539,383,'☾')],order:[1,0,2],ledges:[plank(215,399,119),plank(483,383,111)],chest:[665,FLOOR],tint:'#c94cb2'},
- {kind:'collect',name:'Пещера со светлячками',hint:'Соберите трёх светлячков. Тёплый пар поможет подняться.',nodes:[node(287,416,'✶'),node(403,319,'✶'),node(533,395,'✶')],zones:[{x:349,w:91,lift:-535,kind:'steam'}],ledges:[plank(355,346,121),plank(487,420,136)],chest:[675,FLOOR],tint:'#4abca3'},
- {kind:'plates',name:'Будка с противовесом',hint:'Вдвоём встаньте на обе плиты. В одиночку включите любой противовес.',nodes:[node(305,FLOOR,'◆'),node(534,FLOOR,'◆')],ledges:[],chest:[674,FLOOR],tint:'#dda259'},
- {kind:'comets',name:'Чердак над облаками',hint:'Пролетите рывком сквозь три кометы. Приземляйтесь для перезарядки.',nodes:[node(256,349,'✧'),node(435,259,'✧'),node(597,336,'✧')],ledges:[plank(200,376,115,{lift:28}),plank(362,285,141),plank(538,363,118,{lift:26})],chest:[663,FLOOR],tint:'#9388e9'},
- {kind:'forgery',name:'Зал трёх экспонатов',hint:'Действием отметьте подделку. Подлинники читаются одинаково в обе стороны.',nodes:[node(258,407,'808'),node(414,FLOOR,'916'),node(576,385,'191')],fake:1,ledges:[plank(209,407,107),plank(521,385,109)],chest:[668,FLOOR],tint:'#d6ad6e'},
- {kind:'break',name:'Заблокированные вентиляторы',hint:'Ударьте лапкой по двум заклинившим шестерням.',nodes:[node(325,398,'⚙'),node(542,373,'⚙')],ledges:[plank(267,398,115),plank(483,373,122)],zones:[{x:229,w:100,force:69,kind:'belt'}],chest:[666,FLOOR],tint:'#dc886b'},
- {kind:'mirror',name:'Зеркальный тронный зал',hint:'Погасите зеркала в любом порядке. Луна — магия, звезда — лапка, ромб — действие.',nodes:[node(248,398,'✦'),node(414,350,'◇'),node(562,399,'☾')],actions:['attack','use','special'],ledges:[plank(188,398,131),plank(355,350,127),plank(496,399,125)],chest:[663,FLOOR],tint:'#aa6be7'}
+  {
+    kind:'kitchen',name:'Корни фонарного дерева',tint:'#ad744d',width:1220,
+    hint:'Хлопните лапкой по трём кастрюлям, когда крышки подпрыгнут.',
+    nodes:[node(288,406,'Ⅰ'),node(550,312,'Ⅱ'),node(913,384,'Ⅲ')],
+    ledges:[plank(214,406,154),plank(473,312,157),plank(683,398,108,{lift:28}),plank(838,384,145)],
+    guards:[['walker',420],['flier',763]],chest:[1110,FLOOR]
+  },{
+    kind:'scales',name:'Вагон с запечатанным багажом',tint:'#6d93b7',width:1290,
+    hint:'Действием возьмите чемодан и отнесите к сундуку. Нужно ровно 5 кг.',
+    nodes:[node(245,FLOOR,'1 кг'),node(457,376,'2 кг'),node(712,293,'3 кг'),node(935,FLOOR,'4 кг')],
+    weights:[1,2,3,4],ledges:[plank(377,376,160),plank(632,293,160),plank(878,380,128,{motion:35})],
+    guards:[['courier',590],['sentry',1050]],chest:[1175,FLOOR]
+  },{
+    kind:'sequence',name:'Репетиция неоновой вывески',tint:'#c94cb2',width:1340,
+    hint:'За 12 секунд зажгите знаки действием. ✦ → ♪ → ☾ → ♥',
+    nodes:[node(273,389,'♪'),node(518,FLOOR,'✦'),node(785,318,'☾'),node(1041,395,'♥')],
+    order:[1,0,2,3],ledges:[plank(199,389,149),plank(477,333,118,{lift:41}),plank(704,318,160),plank(969,395,144)],
+    guards:[['flier',434],['hopper',656],['sentry',922]],chest:[1225,FLOOR]
+  },{
+    kind:'collect',name:'Пещера со светлячками',tint:'#4abca3',width:1390,
+    hint:'Поймайте пять светлячков на лету. Пар подбросит вас вверх.',
+    nodes:[node(277,381,'✶'),node(467,246,'✶'),node(698,318,'✶'),node(908,240,'✶'),node(1114,362,'✶')],
+    zones:[{x:395,w:120,lift:-655,kind:'steam'},{x:847,w:118,lift:-655,kind:'steam'}],
+    ledges:[plank(210,406,146),plank(539,311,105),plank(662,392,122),plank(1000,321,133)],
+    guards:[['walker',345],['moth',654],['courier',1029]],chest:[1280,FLOOR]
+  },{
+    kind:'plates',name:'Будка с противовесом',tint:'#dda259',width:1360,
+    hint:'Вдвоём стойте на двух плитах секунду. Соло наступите на обе за 5 секунд.',
+    nodes:[node(305,FLOOR,'◆'),node(1060,FLOOR,'◆')],
+    ledges:[plank(399,393,128),plank(585,308,136,{motion:48}),plank(802,392,148)],
+    floor:[[0,550],[784,1360]],guards:[['walker',445],['flier',660],['courier',920]],chest:[1240,FLOOR]
+  },{
+    kind:'comets',name:'Чердак над облаками',tint:'#9388e9',width:1480,
+    hint:'Пролетите рывком сквозь четыре кометы. Приземляйтесь для нового рывка.',
+    nodes:[node(278,349,'✧'),node(530,250,'✧'),node(827,336,'✧'),node(1116,244,'✧')],
+    ledges:[plank(214,376,150,{lift:24}),plank(452,285,163),plank(750,363,158,{lift:22}),plank(1042,277,163)],
+    zones:[{x:560,w:523,force:85,kind:'wind'}],
+    guards:[['flier',431],['moth',900],['hopper',1220]],chest:[1360,FLOOR]
+  },{
+    kind:'forgery',name:'Зал под охраной',tint:'#d6ad6e',width:1440,
+    hint:'Найдите подделку действием. У остальных номер одинаков с обоих концов.',
+    nodes:[node(263,407,'808'),node(514,FLOOR,'121'),node(779,290,'916'),node(1080,385,'191')],
+    fake:2,ledges:[plank(190,407,145),plank(451,356,123),plank(700,290,153),plank(1010,385,146)],
+    guards:[['sentry',412],['courier',696],['flier',1006]],chest:[1320,FLOOR]
+  },{
+    kind:'break',name:'Заблокированные вентиляторы',tint:'#dc886b',width:1510,
+    hint:'Разбейте три шестерни. Каждой нужны два удара лапкой.',
+    nodes:[node(325,398,'⚙'),node(701,288,'⚙'),node(1140,384,'⚙')],
+    ledges:[plank(247,398,154),plank(447,343,112,{crumble:true}),plank(628,288,153),plank(855,357,123,{lift:46}),plank(1067,384,149)],
+    zones:[{x:369,w:639,force:-83,kind:'belt'}],
+    guards:[['courier',426],['sentry',727],['flier',989],['walker',1255]],chest:[1388,FLOOR]
+  },{
+    kind:'mirror',name:'Зеркальный тронный зал',tint:'#aa6be7',width:1660,
+    hint:'Погасите зеркала. ☾ магия · ✦ лапка · ◇ действие. Победите стражей.',
+    nodes:[node(272,398,'✦'),node(559,312,'◇'),node(864,399,'☾'),node(1260,289,'✦')],
+    actions:['attack','use','special','attack'],
+    ledges:[plank(199,398,149),plank(483,312,153),plank(790,399,147),plank(988,345,118,{motion:43}),plank(1180,289,161)],
+    guards:[['hopper',379],['flier',636],['sentry',944],['crab',1360]],chest:[1530,FLOOR]
+  }
 ];
-export function secretLayout(index){const room=rooms[index];return {...room,nodes:room.nodes||[],zones:room.zones||[],platforms:[...room.ledges,...ground([[0,750]])],chest:{x:room.chest[0],y:room.chest[1]}};}
+export function secretLayout(index){
+  const room=rooms[index];
+  return {...room,nodes:room.nodes.map(point=>({...point})),zones:room.zones||[],
+    platforms:[...room.ledges,...ground(room.floor??[[0,room.width]])],
+    chest:{x:room.chest[0],y:room.chest[1]}};
+}
 export const lidRaised=(time,index)=>(time+index*.9)%2.4>=1.35;
 export function hazardPhase(item,time){if(!item.period)return 'active';const phase=(time+item.offset)%item.period;return phase<item.period*.55?'safe':phase<item.period*.74?'warning':'active';}

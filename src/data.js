@@ -1,7 +1,10 @@
 export const FLOOR = 470;
-export const ARENA_OFFSET = 1440;
+export const CROSSING_FLAG = 2900;
+export const CROSSING_LENGTH = 1800;
+export const ARENA_OFFSET = 1440+CROSSING_LENGTH;
 export const MID_FLAG = 1410;
-export const ARENA_FLAG = 1460+ARENA_OFFSET;
+export const ARENA_FLAG = CROSSING_FLAG+CROSSING_LENGTH;
+export const ARENA_ENTRY = ARENA_FLAG+55;
 export const END = 2130+ARENA_OFFSET;
 export const ARTIFACTS=[
   {name:'Янтарный лист',icon:'❧',color:'#ffd96a',x:320,y:186},
