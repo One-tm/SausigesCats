@@ -148,171 +148,34 @@ const bossSilhouettes={
     bossOrb(ctx,5,-68,9,magic);
   }
 };
-const rivalSheet=new Image();
-rivalSheet.src='img/rivals.png';
-// Atlas rectangle and arena height. Rig coordinates below are pixels within each crop.
-const rivalFrames={
-  arc:[0,0,414,402,137],
-  beam:[418,0,416,401,133],
-  rain:[836,0,418,407,143],
-  wave:[0,418,418,381,128],
-  slam:[422,406,409,397,139],
-  ghost:[834,413,420,399,139],
-  mosaic:[0,810,418,439,151],
-  basket:[422,803,388,451,150],
-  king:[811,815,443,439,192]
+
+const cartoonEyes={
+  arc:[[-35,-73],[1,-73]],beam:[[-29,-83],[10,-82]],rain:[[-30,-90]],
+  wave:[[-35,-69]],slam:[[-44,-80],[-23,-78]],ghost:[[-31,-80],[7,-81]],
+  basket:[[-9,-92]],mosaic:[[-9,-132],[9,-132]],king:[[-36,-111],[8,-111]]
 };
-const rivalRigs={
-  arc:{eyes:[[162,109]],glow:'#ff4a19',neck:[213,155],jaw:[159,166],hands:[[87,249],[360,247]],tail:[361,105]},
-  beam:{eyes:[[83,151,17]],glow:'#ff3117',neck:[146,190],jaw:[70,215],hands:[[62,272],[288,314]],tail:[333,56]},
-  rain:{eyes:[[93,65]],glow:'#fd60ff',neck:[136,131],jaw:[73,109],hands:[[18,302],[382,268]]},
-  wave:{eyes:[[141,61]],glow:'#95ff39',neck:[193,127],jaw:[59,166],hands:[[47,301],[332,322]]},
-  slam:{eyes:[[129,82]],glow:'#ff942b',neck:[167,140],jaw:[108,151],hands:[[44,232],[337,250]]},
-  ghost:{eyes:[[108,99],[73,111]],glow:'#62ff8b',neck:[149,152],jaw:[106,154],hands:[[45,210],[230,175]],tail:[361,222]},
-  mosaic:{eyes:[[147,99],[125,107]],glow:'#66faff',neck:[181,156],jaw:[131,142],hands:[[51,303],[337,284]]},
-  basket:{eyes:[[65,101]],glow:'#ff3b18',neck:[112,146],jaw:[44,142],hands:[[31,248],[293,227]],tail:[346,331]},
-  king:{eyes:[[81,97]],glow:'#dc66ff',neck:[151,161],jaw:[79,168],hands:[[55,368],[262,378]],tail:[381,120]}
-};
-
-// Each right triangle maps two perpendicular texture axes onto the posed mesh.
-function rivalTriangle(ctx,frame,corner,horizontal,vertical){
-  const [left,top,w,h]=frame;
-  const dx=horizontal.u-corner.u,dy=vertical.v-corner.v;
-  ctx.save();
-  ctx.translate(corner.x,corner.y);
-  ctx.transform((horizontal.x-corner.x)/dx,(horizontal.y-corner.y)/dx,
-    (vertical.x-corner.x)/dy,(vertical.y-corner.y)/dy,0,0);
-  ctx.translate(-corner.u,-corner.v);
-  // Slightly overlap interior edges to avoid light seams at fractional zoom.
-  const sx=Math.sign(dx)*.004,sy=Math.sign(dy)*.004;
-  ctx.beginPath();
-  ctx.moveTo(corner.u-sx,corner.v-sy);
-  ctx.lineTo(horizontal.u+sx*2,corner.v-sy);
-  ctx.lineTo(corner.u-sx,vertical.v+sy*2);
-  ctx.closePath();
-  ctx.clip();
-  const u=Math.max(0,Math.min(corner.u,horizontal.u)-.012);
-  const v=Math.max(0,Math.min(corner.v,vertical.v)-.012);
-  const width=Math.min(1,Math.max(corner.u,horizontal.u)+.012)-u;
-  const height=Math.min(1,Math.max(corner.v,vertical.v)+.012)-v;
-  ctx.drawImage(rivalSheet,left+u*w,top+v*h,width*w,height*h,u,v,width,height);
-  ctx.restore();
-}
-
-function rivalExpression(ctx,rig,vertex,time,burst,hurt,look){
-  const blink=Math.max(0,1-Math.abs((time+rig.neck[0])%3.4-1.6)*11);
-  const open=Math.max(.03,1-Math.max(blink,hurt));
-  for(const [x,y,radius=9] of rig.eyes){
-    const eye=vertex(x,y);
-    ctx.save();
-    ctx.translate(eye.x,eye.y);
-    ctx.rotate(-.4+.22*burst);
-    const halo=ctx.createRadialGradient(0,0,0,0,0,22+18*burst);
-    halo.addColorStop(0,rig.glow+'ad');halo.addColorStop(1,rig.glow+'00');
-    ctx.fillStyle=halo;
-    const opacity=ctx.globalAlpha;
-    ctx.globalAlpha=opacity*open;
-    ctx.fillRect(-40,-40,80,80);
-    ctx.globalAlpha=opacity;
-    ctx.fillStyle='#271520';
-    ctx.beginPath();ctx.ellipse(0,0,radius+2,6,0,0,Math.PI*2);ctx.fill();
-    ctx.scale(1,open);
-    ctx.fillStyle=rig.glow;
-    ctx.beginPath();ctx.ellipse(0,0,radius,4.6+burst,0,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#fffbe2';
-    ctx.beginPath();ctx.ellipse(-2,-look*2,4+burst*2,3,0,0,Math.PI*2);ctx.fill();
-    ctx.restore();
-  }
-}
-
-// Shoulder and wrist move on different beats. The displacement fades towards
-// the torso so the original coat, fur and armour stay connected at each joint.
-function rivalGesture(boss,time,burst,side){
-  const swing=Math.sin(time*4+side)*side;
-  switch(boss.pattern){
-    case 'arc':return side<0?[-36*burst,-9*swing-25*burst]:[8*swing,13*swing-16*burst];
-    case 'beam':return [-32*burst+9*swing,-25*burst+11*Math.sin(time*9+side)];
-    case 'rain':{
-      const flap=Math.sin(time*9);
-      return [side*(20*flap+22*burst),44*flap-36*burst];
-    }
-    case 'wave':return [-16*burst,7*swing-26*burst];
-    case 'slam':return [side*23*Math.sin(time*(boss.charge?16:5)),-26*burst-15*swing];
-    case 'ghost':return [-48*burst-12*swing,22*swing-26*burst];
-    case 'mosaic':return [side*(13*burst+6*swing),9*swing-38*burst];
-    case 'basket':return side<0?[-26*burst,-52*burst+13*swing]:[25*burst,21*swing];
-    case 'king':return [-34*burst,Math.min(0,14*swing)-(boss.phase===2?52:30)*burst];
-  }
-}
-
-function poseRival(ctx,boss,time,target){
-  const frame=rivalFrames[boss.pattern],rig=rivalRigs[boss.pattern];
-  const [,,w,h,height]=frame;
-  const [neckX,neckY]=rig.neck;
-  const age=time-(boss.attackTime??-1);
-  const burst=age>=0&&age<.56?Math.sin(Math.PI*Math.sqrt(age/.56))**2:0;
-  const hurt=Math.min(1,(boss.flash??0)*7);
-  const running=boss.charge?.time<=0;
-  const brace=boss.charge?.time>0;
-  const walk=Math.sin(time*(running?16:5));
-  const breath=Math.sin(time*(boss.phase===2?5:3.4));
-  const look=target?Math.atan2(boss.y-height*.68-target.y+32,Math.abs(boss.x-target.x)+50):0;
-  const turn=Math.max(-.23,Math.min(.23,look*.42))+.06*breath+.12*burst-.15*hurt;
-  const hop=boss.pattern==='basket'?-Math.abs(walk)*22:running?-Math.abs(walk)*12:0;
-  const lean=29*hurt-24*burst+9*Math.sin(time*2.7)+(brace?20:running?-32:0);
-  const jawOpen=burst*22+hurt*9+breath*6-(boss.pattern==='wave'?24:9);
-  const gestures=[rivalGesture(boss,time,burst,-1),rivalGesture(boss,time,burst,1)];
-  function vertex(x,y){
-    function weight([cx,cy],rx,ry){
-      const d=Math.min(1,((x-cx)/rx)**2+((y-cy)/ry)**2);
-      return (1-d)**2;
-    }
-    const head=Math.max(0,Math.min(1,(neckY+80-y)/98,(neckX+78-x)/92));
-    const tilt=turn*head;
-    const jaw=weight(rig.jaw,boss.pattern==='wave'?150:75,boss.pattern==='wave'?120:63);
-    const torso=1-y/h;
-    const step=walk*Math.max(-1,Math.min(1,(x/w-.5)*4))*Math.max(0,(y/h-.7)/.3);
-    const stride=running?34:boss.pattern==='basket'?16:5;
-    let dx=lean*torso-(y-neckY)*tilt+step*stride;
-    let dy=hop+torso*(11*breath+(brace?27:0))+(x-neckX)*tilt+jaw*jawOpen-Math.max(0,step)*stride*.67;
-    for(let i=0;i<2;i++){
-      const hand=rig.hands[i],move=gestures[i];
-      const elbow=[(hand[0]*3+w/2)/4,hand[1]-60];
-      const wrist=weight(hand,148,145);
-      const arm=weight(elbow,116,124)*(1-wrist);
-      dx+=move[0]*wrist+move[1]*arm*(i?-.35:.35);
-      dy+=move[1]*(wrist+.46*arm);
-    }
-    if(rig.tail){
-      const trail=weight(rig.tail,183,187);
-      dx+=trail*24*Math.cos(time*4+y*.012);
-      dy+=trail*(Math.sin(time*5+x*.009)*27+burst*19);
-    }
-    return {u:x/w,v:y/h,x:x-w/2+dx,y:y-h+dy};
-  }
-  const [eyeX,eyeY]=rig.eyes[0];
-  const columns=[0,eyeX*.51,eyeX,(eyeX+w*.6)/2,w*.6,w*.82,w];
-  const rows=[0,eyeY,rig.jaw[1],(rig.jaw[1]+h*.69)/2,h*.69,h*.84,h];
-  ctx.save();
-  ctx.scale(height/h,height/h);
-  let previous;
-  for(const y of rows){
-    const current=columns.map(x=>vertex(x,y));
-    if(previous)for(let i=1;i<columns.length;i++){
-      rivalTriangle(ctx,frame,previous[i-1],previous[i],current[i-1]);
-      rivalTriangle(ctx,frame,current[i],current[i-1],previous[i]);
-    }
-    previous=current;
-  }
-  rivalExpression(ctx,rig,vertex,time,burst,hurt,look);
-  ctx.restore();
-}
-
 export function paintArenaBoss(ctx,boss,time,target){
   const facing=(boss.charge?.direction??(target?.x-boss.x))>0?-1:1;
   const scale=boss.pattern==='king'&&boss.phase===2?1.2:1;
-  ctx.save();ctx.translate(boss.x,boss.y);ctx.scale(facing*scale,scale);
-  if(rivalSheet.naturalWidth)poseRival(ctx,boss,time,target);
-  else bossSilhouettes[boss.pattern](ctx,time,boss);
+  const bounce=.045*Math.sin(time*6)+(boss.flash?.14:0);
+  ctx.save();
+  ctx.translate(boss.x,boss.y);
+  ctx.scale(facing*scale*(1+bounce),scale*(1-bounce));
+  ctx.rotate(Math.sin(time*4)*.045);
+  bossSilhouettes[boss.pattern](ctx,time,boss);
+  for(const [x,y] of cartoonEyes[boss.pattern]){
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(1,Math.abs(time%3-1.6)<.07?.12:1);
+    bossOrb(ctx,0,0,9,'#ffecdb','#fff');
+    if(boss.flash){
+      bossDetail(ctx,'M-5 -3 L3 0 L-5 4','#492343',3);
+    }else{
+      bossOrb(ctx,-3,1,5,'#301c3d','#564270');
+      bossOrb(ctx,-5,-1,2,'#fff');
+    }
+    bossDetail(ctx,'M-4 11 Q0 13 4 11','#ff9487',3);
+    ctx.restore();
+  }
   ctx.restore();
 }

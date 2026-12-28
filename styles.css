@@ -224,3 +224,14 @@ dialog[data-screen=gear] .dialog-top{height:clamp(26px,6dvh,45px);margin-bottom:
   .gear-cat small{display:inline;margin-left:6px}
   [data-screen=gear] #panel-body>.action-button{display:none}
 }
+.quick [data-panel="chapters"]{grid-column:1/-1;color:var(--mint);border-color:#68dbbd88}
+.chapter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:12px;margin-top:16px}
+.chapter-card{padding:14px;border-radius:12px;border-top:3px solid var(--district);background:linear-gradient(145deg,color-mix(in srgb,var(--district) 17%,#12152a),#15172b)}
+.chapter-card strong{font-size:1.04rem;color:#fff4d7}
+.chapter-card p{color:#d7deee;margin:5px 0 14px;font-size:.88rem}
+.chapter-card .panel-actions{margin:0;gap:6px;display:grid;grid-template-columns:1fr 1fr;clear:both}
+dialog:has(.chapter-grid){width:min(1000px,96vw);max-width:96vw}
+.chapter-card canvas{float:right;width:68px;height:65px;margin:-6px -6px 6px 0}
+.chapter-card button{padding:8px 4px;font-size:.86rem;text-align:center;justify-content:center}
+.chapter-card strong+.panel-actions{margin-top:12px}
+dialog:has(.chapter-grid) button[aria-pressed=true]{color:#10233a;background:#ffdc75}

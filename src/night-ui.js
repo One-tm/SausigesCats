@@ -15,6 +15,7 @@ const NIGHT_SAVE='sausage-cats-night-v1';
 const NIGHT_KEY_SAVE='sausage-cats-night-keys-v1';
 const NIGHT_LOOK_SAVE='sausage-cats-night-look-v1';
 const NIGHT_RECORDS='sausage-cats-night-records-v1';
+const nightArrows={left:'ArrowLeft',right:'ArrowRight',up:'ArrowUp',down:'ArrowDown'};
 const NIGHT_KEYS=[{left:'KeyA',right:'KeyD',up:'KeyW',down:'KeyS',jump:'KeyF',use:'KeyG',attack:'KeyH',shoot:'KeyT',dash:'KeyR'},{left:'ArrowLeft',right:'ArrowRight',up:'ArrowUp',down:'ArrowDown',jump:'KeyK',use:'KeyL',attack:'KeyJ',shoot:'KeyO',dash:'KeyI'}];
 const NIGHT_BUTTONS={left:'Влево',right:'Вправо',up:'В глубину',down:'К камере',jump:'Прыжок',use:'Действие',attack:'Лапка',shoot:'Выстрел',dash:'Рывок'};
 const nightKeyName=code=>({ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Space:'Пробел'}[code]||code.replace(/^Key|^Digit/,''));
@@ -286,7 +287,9 @@ export function wireNight(audio){
       return;
     }
     keys.forEach((key,index)=>{
-      const action=Object.keys(key).find(name=>key[name]===event.code);if(!action||index>=scene.players.length)return;
+      const action=Object.keys(key).find(name=>key[name]===event.code)||
+        (scene.players.length===1&&Object.keys(nightArrows).find(name=>nightArrows[name]===event.code));
+      if(!action||index>=scene.players.length)return;
       event.preventDefault();if(!held.has(event.code))queued[index].add(action);held.add(event.code);
     });
   });
@@ -317,7 +320,8 @@ export function wireNight(audio){
         if(action==='holdUse')return [action,Boolean(pads[index]?.use||held.has(keys[index].use)||Array.from(pointers[index].values()).includes('use'))];
         if(action==='shoot')return [action,Boolean(pads[index]?.special||queued[index].has(action)||held.has(keys[index].shoot)||Array.from(pointers[index].values()).includes(action))];
         const momentary=['jump','use','attack','dash'].includes(action),pad=pads[index]?.[action]&&(!momentary||!previous[index]?.[action]);
-        return [action,pad||queued[index].has(action)||!momentary&&(held.has(keys[index][action])||Array.from(pointers[index].values()).includes(action))];
+        const arrow=scene.players.length===1&&held.has(nightArrows[action])&&!Object.values(keys[index]).includes(nightArrows[action]);
+        return [action,pad||queued[index].has(action)||!momentary&&(arrow||held.has(keys[index][action])||Array.from(pointers[index].values()).includes(action))];
       })));
       const marketActive=scene.district===0&&!scene.free;
       const oldProgress=scene.progress,oldBeam=scene.market.beam;

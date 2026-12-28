@@ -81,6 +81,26 @@ export function counterShot(game,shot){
   player.special=0;
   return player;
 }
+function championAttack(game,enemy,target,delta){
+  const period=enemy.hp===1?2:2.6;
+  const beat=enemy.clock;
+  enemy.windup=beat<.72;
+  if(enemy.windup)enemy.face=Math.sign(target.x-enemy.home)||1;
+  const leap=Math.min(1,Math.max(0,(beat-.72)/.85));
+  const arc=Math.sin(Math.PI*leap);
+  if(enemy.variant===0){
+    enemy.y=enemy.base-96*arc;
+    enemy.x=enemy.home+enemy.face*90*arc;
+    if(beat>=1.57&&beat-delta<1.57){
+      for(const side of [-1,1])combatShot(game,'spark',enemy.x,enemy.base-16,side*190,0,.24);
+    }
+  }else if(enemy.variant===1){
+    enemy.x=enemy.home+enemy.face*108*arc;
+  }else if(beat>=.72&&beat-delta<.72){
+    for(const vy of [-58,0])combatShot(game,'bubble',enemy.x,enemy.y-28,enemy.face*212,vy,.25);
+  }
+  if(beat>=period)enemy.clock=0;
+}
 export function updatePatrols(game,delta,hurt){
   for(const enemy of game.enemies){
     if(!enemy.hp)continue;
@@ -89,6 +109,7 @@ export function updatePatrols(game,delta,hurt){
     const target=game.players.find(cat=>cat.hp&&arenaNear(cat.x,enemy.home,370)&&arenaNear(cat.y,enemy.base,260));
     if(!target)continue;
     enemy.clock+=delta;enemy.flash=Math.max(0,enemy.flash-delta);
+    if(enemy.kind==='champion')championAttack(game,enemy,target,delta);
     if(enemy.kind==='walker')enemy.x=enemy.home+Math.sin(enemy.clock*2)*33;
     if(enemy.kind==='courier'){
       const beat=enemy.clock%3.2;

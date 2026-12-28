@@ -1,16 +1,19 @@
+import {OPERATIONS,reactorNames,reactorTypes} from './operations.js';
 import {finishProp,nearbyCrate,PROP_HINTS} from './props.js';
 import {STORY_AUDIO} from './story-audio.js';
 import {makeNightVoice,dialogueChannel} from './night-voice.js';
 import {HUNTS,clueFeedback} from './hunts.js';
 import {BRANCH_DOOR,SIGNAL_ACTIONS,secretLayout} from './districts.js';
 import {arenaHint} from './combat.js';
+import {paintArenaBoss} from './boss-art.js';
 import {paintBackdrop,whenCostumesReady} from './art.js';
 import {SUN_CIRCUITS,flipLights,darkCircuit,ACTS,MORNING,LAST_MORNING,storyEcho,storyEpilogue,RADIO_REPORTS,NIGHT_LOG,CASES,caseMarker,endingText,theories,validTheory} from './story.js';
 import {assignPads,mapPad,readPads} from './gamepad.js';
-import {activeGear,ARTIFACTS,ACTIONS,CROSSING_FLAG,ARENA_FLAG,collect,COURT_SKINS,END,GEAR,KEY_DEFAULTS,LEVELS,loadSave,MID_FLAG,persist,SKINS} from './data.js';
-import {choosePlan,createGame,enterVertical,step} from './engine.js';
+import {activeGear,ARTIFACTS,ACTIONS,CROSSING_FLAG,ARENA_FLAG,collect,COURT_SKINS,END,GEAR,KEY_DEFAULTS,LEVELS,loadSave,MID_FLAG,persist,resetAdventure,SKINS} from './data.js';
+import {ARCADE} from './arcade.js';
+import {choosePlan,createGame,enterArcade,enterVertical,step} from './engine.js';
 import {VERTICAL_LEVELS} from './vertical.js';
-import {cat,outfitDraw,render} from './render.js';
+import {cat,outfitDraw,paintArcadeTask,render} from './render.js';
 import {GameAudio,musicTrack} from './audio.js';
 import {GAME_VERSION} from './version.js';
 import {navigateMenu,wireNight} from './night-ui.js';
@@ -18,12 +21,20 @@ import {navigateMenu,wireNight} from './night-ui.js';
 const el=id=>document.getElementById(id), dialog=el('dialog'), body=el('panel-body'), canvas=el('world');
 el('game-version').textContent=`Версия ${GAME_VERSION}`;
 let storage;try{storage=window.localStorage;}catch{}
-const save=loadSave(storage), audio=new GameAudio(save), ctx=canvas.getContext('2d');
+const campaign=loadSave(storage);
+let save=campaign;
+const audio=new GameAudio(campaign), ctx=canvas.getContext('2d');
 const night=wireNight(audio);
 const names={left:'Влево',right:'Вправо',jump:'Прыжок',use:'Действие',attack:'Лапка',special:'Магия',dash:'Рывок'};
 const held=new Set(), edges=new Set(), touch=[new Set(),new Set()], touchEdges=[new Set(),new Set()], previousPads=[{},{}];
 let game=null,activePanel=null,padSlots=[null,null],padSnapshot=[],menuPad={},selectPlayer=0,rebind=null,toastTimer=0,last=performance.now(),accum=0,view,focusBefore;
-function write(){persist(storage,save);}
+function write(){
+  if(save!==campaign){
+    const {music,sfx,narration,muted,keys}=save;
+    Object.assign(campaign,{music,sfx,narration,muted,keys});
+  }
+  persist(storage,campaign);
+}
 function clearInput(){held.clear();edges.clear();touch.forEach(set=>set.clear());touchEdges.forEach(set=>set.clear());}
 function keyName(code){return ({ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Space:'Пробел'})[code]||code.replace(/^(Key|Digit)/,'');}
 function refresh(){
@@ -156,6 +167,75 @@ function show(name){
   el('panel-title').textContent=titles[name];body.replaceChildren();
   dialog.classList.toggle('episode',name==='episode');
   if(name==='episode')episode();
+  if(['chapters','arcade','operations'].includes(name)){
+    const tabs=section('panel-actions');
+    tabs.append(button('Сюжет · 9',()=>show('chapters')),button('Аркада · 11',()=>show('arcade')),button('Операции · 11',()=>show('operations')));
+    tabs.children[['chapters','arcade','operations'].indexOf(name)].setAttribute('aria-pressed','true');
+    body.append(tabs);
+  }
+  if(name==='operations'){
+    el('panel-title').textContent='Операции';
+    body.append(paragraph('5 этапов · Перехватите сигнал, выберите лазеры или электрощитовую, пройдите трассу и головоломку, вынесите ядро.'));
+    const grid=section('chapter-grid');
+    OPERATIONS.forEach((title,index)=>{
+      const {name,theme}=ARCADE[index];
+      const card=section('chapter-card');
+      card.style.setProperty('--district',LEVELS[theme].trim);
+      const heading=document.createElement('strong');
+      heading.textContent=title;
+      const row=section('panel-actions');
+      row.append(button('Одному',()=>replay(theme,1,index,true)),button('Вдвоём',()=>replay(theme,2,index,true)));
+      card.append(heading,paragraph(name+' · '+reactorNames[reactorTypes[index]]),row);
+      grid.append(card);
+    });
+    body.append(grid);
+  }
+  if(name==='arcade'){
+    el('panel-title').textContent='Аркада';
+    const grid=section('chapter-grid');
+    const titles={fruit:'Ловля фруктов',rescue:'Спасение зайчат',rocket:'Запуск ракет',drum:'Прыжки на барабанах'};
+    ARCADE.forEach(({name,theme,tasks},index)=>{
+      const card=section('chapter-card'),title=document.createElement('strong');
+      card.style.setProperty('--district',LEVELS[theme].trim);
+      title.textContent=name;
+      const row=section('panel-actions');
+      row.append(button('Одному',()=>replay(theme,1,index)),button('Вдвоём',()=>replay(theme,2,index)));
+      const preview=document.createElement('canvas');
+      preview.width=136;
+      preview.height=130;
+      const ctx=preview.getContext('2d');
+      ctx.translate(68,67);
+      ctx.scale(1.7,1.7);
+      const kinds=[...new Set(tasks.split(' '))];
+      paintArcadeTask(ctx,kinds[0],0);
+      card.append(preview,title,paragraph(kinds.map(kind=>titles[kind]).join(' · ')),row);
+      grid.append(card);
+    });
+    body.append(grid);
+  }
+  if(name==='chapters'){
+    el('panel-title').textContent='Выбор уровня';
+    body.append(paragraph('Начните главу с нуля. «Продолжить» вернёт вас к сохранённой кампании.'));
+    const grid=section('chapter-grid');
+    LEVELS.forEach((level,index)=>{
+      const card=section('chapter-card'),title=document.createElement('strong');
+      card.style.setProperty('--district',level.trim);
+      const portrait=document.createElement('canvas');
+      portrait.width=220;
+      portrait.height=210;
+      portrait.setAttribute('aria-hidden','true');
+      const pencil=portrait.getContext('2d');
+      pencil.translate(110,200);
+      if(index!==8)pencil.scale(1.22,1.22);
+      paintArenaBoss(pencil,{pattern:level.pattern,x:0,y:0},0);
+      title.textContent=level.name;
+      const row=section('panel-actions');
+      row.append(button('Одному',()=>replay(index,1)),button('Вдвоём',()=>replay(index,2)));
+      card.append(portrait,title,paragraph(level.boss),row);
+      grid.append(card);
+    });
+    body.append(grid);
+  }
   if(name==='arenas'){
     el('panel-title').textContent='Арены боссов';
     const grid=section('case-grid');
@@ -280,7 +360,7 @@ function show(name){
     const picks=section('case-grid');theories.forEach((theory,pick)=>picks.append(button(theory,()=>{if(!validTheory(pick)){feedback.textContent='Эта версия противоречит уликам. Поезд пуст, а свет шёл против течения. Куда вёл кабель?';narrate(feedback.textContent);return;}save.deduced=true;write();close();toast('Версия подтверждена. Портал на фабрику открыт!');})));body.append(picks);
   }
   if(name==='settings'){
-    for(const [key,title] of [['music','Музыка'],['sfx','Звуковые эффекты']]){const line=document.createElement('label');line.className='setting';line.append(title);const slider=document.createElement('input');slider.type='range';slider.min=0;slider.max=100;slider.value=Math.round(save[key]*100);slider.addEventListener('input',()=>{save[key]=slider.value/100;audio.update();write();});slider.addEventListener('change',()=>audio.play('coin'));line.append(slider);body.append(line);}
+    for(const [key,title] of [['music','Музыка'],['sfx','Звуковые эффекты']]){const line=document.createElement('label');line.className='setting';line.append(title);const slider=document.createElement('input');slider.type='range';slider.min=0;slider.max=100;slider.value=Math.round(save[key]*100);slider.addEventListener('input',()=>{save[key]=slider.value/100;write();audio.update();});slider.addEventListener('change',()=>audio.play('coin'));line.append(slider);body.append(line);}
     const voiceToggle=button('',()=>{
       save.narration=save.narration===false;
       write();updateVoice();
@@ -308,7 +388,9 @@ function show(name){
     body.append(paragraph('Отбейте светящийся снаряд лапкой, чтобы сразу зарядить магию. Три искры за парирования, удары и прыжки на врагов дают щит на один удар.'));
     body.append(button('К клавишам',()=>show('controls')));
   }
-  if(name==='pause'){const row=section('panel-actions');row.append(button('Продолжить',close,'action-button primary'),button('Настройки',()=>show('settings')),button('Управление',()=>show('controls')),button('Скины',()=>show('skins')),button('Экипировка',()=>show('gear')),button('В главное меню',back));body.append(row);}
+  if(name==='pause'){const row=section('panel-actions');row.append(button('Продолжить',close,'action-button primary'),button('Настройки',()=>show('settings')),button('Управление',()=>show('controls')),button('Скины',()=>show('skins')),button('Экипировка',()=>show('gear')),button('В главное меню',back));
+    if(save!==campaign)row.append(button('Уровень сначала',()=>replay(game.index,game.count,game.arcade,!!game.operation)),button('Выбор уровня',()=>{const panel=game.operation?'operations':game.arcade!=null?'arcade':'chapters';back();show(panel);}));
+    body.append(row);}
   if(name==='restart'){body.append(paragraph('Начать сюжет и сбор эфиров заново? Открытые скины и секретки останутся в коллекции.'));const row=section('panel-actions');row.append(button('Сначала · 1 игрок',()=>newAdventure(1),'action-button primary'),button('Сначала · 2 игрока',()=>newAdventure(2)),button('Отмена',close));body.append(row);}
   if(name==='city'||name==='win'){
     body.append(paragraph(name==='win'?'Хранитель: Мая? Я слышу тебя без рации.':'Все районы открыты. Исследуйте город в любом порядке, меняйте скины и находите оставшиеся секретки.'));
@@ -501,9 +583,33 @@ function episode(){
   });
   body.append(options,button('↻ Повторить',explain),paragraph('Бонус для всей команды до конца главы. Ответить позже можно в досье.'));
 }
-function newAdventure(count){save.run=null;save.decisions={};save.stations=[];save.mornings=[];save.deduced=false;save.ending=null;start(count);}
+function replay(index,count,arcade,operation=false){
+  save=structuredClone(campaign);
+  resetAdventure(save);
+  save.secrets=[];
+  save.huntNotes=[];
+  save.huntOpened=[];
+  save.huntSolved=[];
+  save.verticalClues=[];
+  save.verticalRelics=[];
+  start(count,index,false,false,null,false,false,arcade,operation);
+}
+function finishReplay(){
+  const {index,count,arcade,operation}=game;
+  back();
+  show(operation?'operations':arcade!=null?'arcade':'chapters');
+  el('panel-title').textContent=(operation?OPERATIONS[arcade]:(ARCADE[arcade]??LEVELS[index]).name)+' · Пройдено!';
+  body.prepend(button('Сыграть ещё раз',()=>replay(index,count,arcade,!!operation),'action-button primary'));
+  if(arcade!=null&&ARCADE[arcade+1]){
+    body.prepend(button('Следующий уровень',()=>replay(ARCADE[arcade+1].theme,count,arcade+1,!!operation),'action-button primary'));
+  }
+}
+function newAdventure(count){
+  resetAdventure(save);
+  start(count);
+}
 function checkpoint(){
-  if(!game||game.free||game.verticalTrial||game.arenaTrial)return;
+  if(!game||save!==campaign||game.free||game.verticalTrial||game.arenaTrial)return;
   const room=game.room?.parent??game.room;
   const picked=game.layout.snacks.flatMap((item,i)=>item.got?[i]:[]);
   const defeated=game.enemies.flatMap((enemy,i)=>enemy.hp?[]:[i]);
@@ -512,7 +618,7 @@ function checkpoint(){
   if(room?.layout.kind==='vertical')save.run.vertical={section:room.layout.id,flag:room.flag};
   write();
 }
-function start(count,index=0,free=false,flag=false,vertical=null,trial=false,arenaTrial=false){
+function start(count,index=0,free=false,flag=false,vertical=null,trial=false,arenaTrial=false,arcade,operation=false){
   stopCoach();close();activePanel=null;game=createGame(arenaTrial?structuredClone(save):save,count,index,free,flag);game.arenaTrial=arenaTrial;el('menu').hidden=true;el('play').hidden=false;el('map').hidden=!free;el('stage').classList.toggle('coop',count===2);clearInput();el('toast').hidden=true;clearTimeout(toastTimer);view=undefined;touchButtons(count);el('pause').focus();audio.set(musicTrack(game));
   if(!free&&!trial&&!arenaTrial&&save.run){
     const run=save.run;
@@ -530,9 +636,10 @@ function start(count,index=0,free=false,flag=false,vertical=null,trial=false,are
       }
     }
   }
+  if(arcade!=null)enterArcade(game,arcade,operation);
   if(vertical||trial)enterVertical(game,vertical);
   game.verticalTrial=trial;checkpoint();sync();
-  if(!free&&!vertical&&!trial&&!arenaTrial)showLog(flag);
+  if(arcade==null&&!free&&!vertical&&!trial&&!arenaTrial)showLog(flag);
 }
 function showLog(atFlag){
   const entry=NIGHT_LOG[game.index], node=el('toast');
@@ -545,11 +652,11 @@ function showLog(atFlag){
   node.classList.add('field-log');
   node.dataset.heading=(atFlag?'Радиодневник':ACTS[Math.floor(game.index/3)])+'  /  '+entry.title;
 }
-function back(){stopCoach();close();if(game&&!game.complete)checkpoint();game=null;el('play').hidden=true;el('menu').hidden=false;clearInput();audio.set('menu');refresh();document.querySelector('[data-action=new]').focus();}
+function back(){stopCoach();close();if(game&&!game.complete)checkpoint();game=null;save=campaign;el('play').hidden=true;el('menu').hidden=false;clearInput();audio.set('menu');refresh();document.querySelector('[data-action=new]').focus();}
 function toast(text,duration=4300,radio=false){if(!text)return;const node=el('toast');node.classList.remove('field-log');node.classList.toggle('radio',radio);node.textContent=text;node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{node.hidden=true;},duration);}
 function sync(){
   const boss=game.boss,lead=game.players.find(player=>player.hp)||game.players[0], furthest=Math.max(...game.players.map(player=>player.x));
-  el('chapter').textContent=game.arenaTrial?'АРЕНА':game.room?.layout.kind==='vertical'?game.room.layout.name:game.room?.layout.kind==='route'?'ОБХОДНОЙ МАРШРУТ':game.room?'СЕКРЕТНАЯ КОМНАТА':game.free?'СВОБОДНЫЙ ГОРОД':`ГЛАВА ${String(game.index+1).padStart(2,'0')} / ${LEVELS.length}`;
+  el('chapter').textContent=game.operation?OPERATIONS[game.arcade]+' · '+(game.operation.stage+1)+'/5':game.arcade!=null?'АРКАДА · '+(game.arcade+1)+'/11':game.arenaTrial?'АРЕНА':game.room?.layout.kind==='vertical'?game.room.layout.name:game.room?.layout.kind==='route'?'ОБХОДНОЙ МАРШРУТ':game.room?'СЕКРЕТНАЯ КОМНАТА':game.free?'СВОБОДНЫЙ ГОРОД':`ГЛАВА ${String(game.index+1).padStart(2,'0')} / ${LEVELS.length}`;
   el('place').textContent=game.room?.layout.title||game.room?.layout.name||game.level.name;
   el('stats').textContent=`${game.players.map(player=>`${game.count===2?`${player.id+1}P `:''}${player.hp} ♥`).join(' · ')}  |  ${game.snacks*10} очк. · ${game.snacks} 🥓 · ◈ ${game.beacons}/3${game.key?'  ⚿':''}`;
   let objective=game.layout.hint;
@@ -557,6 +664,7 @@ function sync(){
   if(game.room){
     const room=game.room,task=room.layout;
     if(room.got)objective='Сокровище найдено. Действие у двери слева — выход.';
+    else if(room.champion?.hp)objective=room.champion.name+' · Прыгайте сверху, бейте лапкой или стреляйте! · '+room.champion.hp+' ♥';
     else if(room.ready)objective='Сундук открыт! Подойдите и нажмите «Действие».';
     else if(room.objective)objective=room.objective;
     else objective=task.hint+(room.progress.length?(' · '+room.progress.length+'/'+task.nodes.length):'');
@@ -615,8 +723,22 @@ function sync(){
     if(nearNote)objective='Край бумаги торчит из щели. Нажмите «Действие».';
     else if(found&&game.players.some(cat=>cat.hp&&Math.abs(cat.x-game.layout.door)<44&&cat.y>428))objective='«Действие» — спуститься в открытый проход.';
   }
+  const board=game.room?.board;
+  if(board)el('stats').textContent=game.count===2?'1P + 2P':'1P';
+  for(const key of document.querySelectorAll('#touch [data-down]')){
+    const glyph=board?'▼':'✦';
+    if(key.textContent!==glyph)key.textContent=glyph;
+  }
   const target=el('objective');if(target.textContent!==objective)target.textContent=objective;
-  const tips=el('tips');const text=game.players.map(player=>{const keys=save.keys[player.id],weapon=GEAR[activeGear(save,player.id).weapon];return `${player.id+1}P · ${keyName(keys.left)}/${keyName(keys.right)} бег · ${keyName(keys.jump)} прыжок ×${SKINS[save.skins[player.id]][3]==='lynx'?3:2} · ${keyName(keys.use)} действие · ${keyName(keys.attack)} лапка · ${keyName(keys.special)} ${weapon?.name??'суперсила'} · ${keyName(keys.dash)} рывок`;}).join('　|　');if(tips.textContent!==text)tips.textContent=text;
+  if(board){
+    const controls=game.players.map(({id})=>{
+      const keys=save.keys[id];
+      return (id+1)+'P · '+[keys.jump,keys.left,keys.use,keys.right].map(keyName).join(' ')+' · '+keyName(keys.attack)+' лапка';
+    });
+    el('tips').textContent=(game.count===1?'Стрелки или ':'')+controls.join('   |   ');
+    return;
+  }
+  const tips=el('tips');const text=(game.count===1?'← → бег · ↑ прыжок · ↓ действие  |  ':'')+game.players.map(player=>{const keys=save.keys[player.id],weapon=GEAR[activeGear(save,player.id).weapon];return `${player.id+1}P · ${keyName(keys.left)}/${keyName(keys.right)} бег · ${keyName(keys.jump)} прыжок ×${SKINS[save.skins[player.id]][3]==='lynx'?3:2} · ${keyName(keys.use)} действие · ${keyName(keys.attack)} лапка · ${keyName(keys.special)} ${weapon?.name??'суперсила'} · ${keyName(keys.dash)} рывок`;}).join('　|　');if(tips.textContent!==text)tips.textContent=text;
 }
 function touchButtons(count){
   const container=el('touch');container.replaceChildren();
@@ -624,6 +746,7 @@ function touchButtons(count){
     const row=section('touch-set'),left=section('touch-side'),right=section('touch-side');
     for(const [action,glyph] of [['left','◀'],['right','▶'],['use','✦'],['jump','⬆'],['attack','✊'],['special','⚡'],['dash','»']]){
       const item=button(glyph,()=>{},'touch-button');item.setAttribute('aria-label',`${id+1}P ${names[action]}`);
+      if(action==='use')item.dataset.down='';
       const directional=action==='left'||action==='right';let activeAction=action,startX=0;
       item.addEventListener('pointerdown',event=>{event.preventDefault();item.setPointerCapture(event.pointerId);startX=event.clientX;activeAction=action;touch[id].add(action);touchEdges[id].add(action);});
       if(directional)item.addEventListener('pointermove',event=>{if(!item.hasPointerCapture(event.pointerId))return;const shift=event.clientX-startX,next=Math.abs(shift)>12?(shift<0?'left':'right'):action;if(next!==activeAction){touch[id].delete(activeAction);activeAction=next;touch[id].add(next);}});
@@ -632,12 +755,18 @@ function touchButtons(count){
     }row.append(left,right);container.append(row);
   }
 }
+const soloArrows={left:'ArrowLeft',right:'ArrowRight',jump:'ArrowUp',use:'ArrowDown'};
 function inputs(consume){
   return save.keys.map((keys,id)=>{const padState=padSnapshot[id]||{};
 
     const result=Object.fromEntries(ACTIONS.map(action=>{
-      const continuous=['left','right','attack','special'].includes(action);
-      return [action,continuous?held.has(keys[action])||touch[id].has(action)||padState[action]||consume&&(edges.has(keys[action])||touchEdges[id].has(action)):consume&&(edges.has(keys[action])||touchEdges[id].has(action)||padState[action]&&!previousPads[id][action])];
+      const continuous=game.room?.board?['left','right','jump','use'].includes(action):['left','right','attack','special'].includes(action);
+      const arrow=game.count===1&&id===0?soloArrows[action]:null;
+      const alias=arrow&&!Object.values(keys).includes(arrow)?arrow:null;
+      const pressed=edges.has(keys[action])||edges.has(alias)||touchEdges[id].has(action);
+      const down=held.has(keys[action])||held.has(alias)||touch[id].has(action);
+      return [action,continuous?down||padState[action]||consume&&pressed:
+        consume&&(pressed||padState[action]&&!previousPads[id][action])];
     }));if(consume)previousPads[id]=padState;return result;
   });
 }
@@ -710,8 +839,10 @@ function events(){
     if(['evidence','deduction','riddle'].includes(event.type)){write();show(event.type);}
     if(['found','cleared','passage'].includes(event.type))write();
     if(event.type==='found')show('relic');
+    if(event.type==='victory'&&save!==campaign){finishReplay();return;}
     if(event.type==='victory'){collect(save.evidence,8);save.run=null;write();refresh();show('win');}
   }
+  if(game.exit&&save!==campaign){finishReplay();return;}
   if(game.exit){if(game.arenaTrial){back();return;}if(game.free)show('map');else{collect(save.levels,game.index);const count=game.count,index=game.index;checkpoint();start(count,index+1);}game.exit=false;}
 }
 function draw(){
@@ -720,7 +851,7 @@ function draw(){
   if(!view||view.width!==width||view.height!==height||view.ratio!==ratio){
     canvas.width=Math.round(width*ratio);
     canvas.height=Math.round(height*ratio);
-    ctx.imageSmoothingQuality='medium';
+    ctx.imageSmoothingQuality='high';
     view={width,height,ratio};
   }
   ctx.setTransform(ratio,0,0,ratio,0,0);render(ctx,game,width,height);
@@ -764,7 +895,7 @@ document.addEventListener('keydown',event=>{
   if(game&&event.code==='KeyI'&&!save.keys.some(keys=>Object.values(keys).includes('KeyI'))&&!event.repeat&&!dialog.open){event.preventDefault();show('journal');return;}
   if(game&&event.code==='KeyV'&&!save.keys.some(keys=>Object.values(keys).includes('KeyV'))&&!event.repeat&&!dialog.open){event.preventDefault();repeatCoach();return;}
   if(game&&!dialog.open&&event.code==='Escape'){event.preventDefault();show(game.complete?'win':'pause');return;}
-  if(game&&!dialog.open&&save.keys.some(keys=>Object.values(keys).includes(event.code))){event.preventDefault();if(!held.has(event.code))edges.add(event.code);held.add(event.code);}
+  if(game&&!dialog.open&&(save.keys.some(keys=>Object.values(keys).includes(event.code))||game.count===1&&Object.values(soloArrows).includes(event.code))){event.preventDefault();if(!held.has(event.code))edges.add(event.code);held.add(event.code);}
 });
 document.addEventListener('keyup',event=>held.delete(event.code));window.addEventListener('blur',clearInput);
 document.addEventListener('pointerdown',()=>audio.init(),{capture:true});document.addEventListener('keydown',()=>audio.init(),{capture:true});

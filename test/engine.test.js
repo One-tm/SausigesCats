@@ -3,7 +3,7 @@ import {SUN_CIRCUITS,darkCircuit,flipLights,MORNING,storyEcho,storyEpilogue,case
 import {assignPads,mapPad,readPads} from '../src/gamepad.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ARENA_FLAG,COURT_SKINS,CROSSING_FLAG,defaultSave,END,FLOOR,GEAR,LEVELS,loadSave,persist,SKINS} from '../src/data.js';
+import {ARENA_FLAG,COURT_SKINS,CROSSING_FLAG,defaultSave,END,FLOOR,GEAR,LEVELS,loadSave,persist,resetAdventure,SKINS} from '../src/data.js';
 import {basketRim} from '../src/combat.js';
 import {choosePlan,createGame,crumbleState,enterVertical,platformY,step} from '../src/engine.js';
 import {VERTICAL_LEVELS} from '../src/vertical.js';
@@ -19,6 +19,25 @@ test('platform landing, double jump, sprint and pickups',()=>{
   const before=cat.x;step(game,[{dash:true}],delta);run(game,.15);assert.ok(cat.x-before>92);
   run(game,1);assert.ok(cat.grounded);assert.ok(cat.y<=FLOOR);
 });
+function beatChampion(game){
+  const {champion,layout}=game.room;
+  assert.ok(champion?.name);
+  if(!champion.hp)return;
+  const cat=game.players[0];
+  cat.dash=0;
+  at(cat,layout.chest.x);
+  cat.mo=0;
+  step(game,[{use:true}],delta);
+  assert.equal(game.room.got,false);
+  for(let i=0;i<12&&champion.hp;i++){
+    at(cat,champion.x,champion.y-29);
+    cat.vy=220;
+    step(game,[],delta);
+  }
+  assert.equal(champion.hp,0);
+  at(cat,layout.chest.x);
+  cat.mo=0;
+}
 test('the note and correct action reveal the park passage; the chest unlocks the skin',()=>{
   const game=createGame(defaultSave());const [cat]=game.players;
   at(cat,game.layout.door);step(game,[{use:true}],delta);assert.equal(game.room,null);assert.deepEqual(game.save.huntOpened,[]);
@@ -31,6 +50,7 @@ test('the note and correct action reveal the park passage; the chest unlocks the
     while(!lidRaised(game.time+delta,index)||game.players[0].hit>0)step(game,[],delta);
     at(game.players[0],pot.x,pot.y);step(game,[{attack:true}],delta);
   }
+  beatChampion(game);
   at(game.players[0],chest.x,chest.y);step(game,[{use:true}],delta);assert.deepEqual(game.save.secrets,[0]);assert.ok(game.save.unlocked.includes(2));
   run(game,.25);at(game.players[0],87);step(game,[{use:true}],delta);assert.equal(game.room,null);assert.equal(game.players[0],cat);
 });
@@ -271,6 +291,43 @@ test('all eight vertical itineraries are playable with ordinary movement and inp
     assert.ok(game.branchCleared);assert.equal(game.players[0].x,2390);assert.deepEqual([...game.goals],[0,5].includes(game.index)?[0,1]:[0]);
   }
 });
+test('new adventures reopen every challenge while continuing keeps completed chests',()=>{
+  const secrets=LEVELS.map((_,index)=>index);
+  const verticalRelics=Object.values(VERTICAL_LEVELS).flatMap(level=>
+    level.sections.filter(stage=>stage.secret).map(stage=>stage.secret.id));
+  const legacy={version:1,secrets,verticalRelics,verticalClues:verticalRelics,gearFound:Object.keys(GEAR)};
+  const reload=data=>loadSave({getItem:()=>JSON.stringify(data)});
+  const save=reload(legacy);
+  assert.deepEqual(save.clearedSecrets,secrets);
+  assert.deepEqual(save.clearedVaults,verticalRelics);
+  resetAdventure(save);
+  const fresh=reload(save);
+  assert.deepEqual(fresh.secrets,secrets);
+  assert.deepEqual(fresh.verticalRelics,verticalRelics);
+  assert.deepEqual(fresh.gearFound,legacy.gearFound);
+  for(const [index,level] of LEVELS.entries()){
+    fresh.skins[0]=level.requires??0;
+    const game=createGame(fresh,1,index);
+    at(game.players[0],game.layout.door);
+    step(game,[{use:true}],delta);
+    assert.equal(game.room.got,false);
+    assert.equal(game.room.ready,false);
+  }
+  for(const [index,level] of Object.entries(VERTICAL_LEVELS)){
+    for(const stage of level.sections.filter(stage=>stage.secret)){
+      const game=createGame(fresh,2,Number(index),false,true);
+      enterVertical(game,{section:stage.id,flag:true});
+      run(game,.3);
+      const {door}=game.room.layout.secret;
+      at(game.players[0],door.x,door.y);
+      step(game,[{use:true},{}],delta);
+      assert.equal(game.room.layout.kind,'vault');
+      assert.equal(game.room.got,false);
+      assert.equal(game.room.ready,false);
+    }
+  }
+});
+
 test('six hidden vaults require clues, unlock actions, and the room puzzle',()=>{
   for(const [index,level] of Object.entries(VERTICAL_LEVELS))for(const stage of level.sections.filter(item=>item.secret)){
     const save=defaultSave(),game=createGame(save,2,Number(index),false,true);
@@ -329,9 +386,11 @@ test('six hidden vaults require clues, unlock actions, and the room puzzle',()=>
     }
     walk(vault.layout.chest.x);
     assert.ok(vault.ready,secret.id+' '+vault.progress);
+    beatChampion(game);
     const before=game.snacks;
     tick({use:true});
     assert.deepEqual(save.verticalRelics,[secret.id]);assert.equal(game.snacks,before+20);
+    assert.deepEqual(save.clearedVaults,[secret.id]);
     interact(second,vault.layout.chest,{use:true});assert.equal(game.snacks,before+20);
     interact(first,{x:87,y:FLOOR},{use:true});assert.equal(game.room,room);assert.equal(game.players[0],cat);
     assert.equal(game.enemies,guards);
@@ -676,8 +735,10 @@ for(const [chapter,level] of LEVELS.entries())test(`secret reward is earned: ${l
       assert.equal(enemy.hp,0);
     }
   }
+  beatChampion(game);
   run(game,.33);at(explorer,layout.chest.x,layout.chest.y);step(game,[{use:true}],delta);
   assert.ok(room.got);assert.deepEqual(save.secrets,[chapter]);
+  assert.deepEqual(save.clearedSecrets,[chapter]);
   if(room.reward){assert.ok(save.gearFound.includes(room.reward));assert.equal(save.gear[0].weapon,room.reward);}
 });
 
@@ -700,14 +761,18 @@ test('a ticket punches two targets once apiece',()=>{
 });
 
 test('returning to a previously cleared baggage car grants the new weapon once and keeps equipped gear',()=>{
-  const save=defaultSave();save.secrets.push(1);save.gearFound.push('disc');save.gear[0].weapon='disc';
+  const save=loadSave({getItem:()=>JSON.stringify({version:1,secrets:[1],gearFound:['disc']})});
+  save.gear[0].weapon='disc';
   const game=createGame(save,1,1,true);
   const use=x=>{const cat=game.players[0];cat.mo=0;at(cat,x);step(game,[{use:true}],delta);};
   use(game.layout.door);assert.equal(game.room.got,false);
   const {nodes,chest}=game.room.layout;
-  use(nodes[0].x);use(chest.x);use(nodes[3].x);use(chest.x);use(chest.x);
+  use(nodes[0].x);use(chest.x);use(nodes[3].x);use(chest.x);
+  beatChampion(game);
+  const before=game.snacks;
+  use(chest.x);
   assert.deepEqual(save.gearFound,['disc','punch']);assert.equal(save.gear[0].weapon,'disc');
-  assert.equal(game.snacks,0);use(87);use(game.layout.door);assert.equal(game.room.got,true);
+  assert.equal(game.snacks,before);use(87);use(game.layout.door);assert.equal(game.room.got,true);
 });
 
 test('bridge cache requires both players to weigh down their own platforms',()=>{

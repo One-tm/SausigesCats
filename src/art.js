@@ -1,7 +1,115 @@
 const ref=(path)=>{const image=new Image();image.src=path;return image;};
 const costumeArt=ref('img/heroes.png');
 const districtArt=ref('img/city-lights.png');
-export function whenCostumesReady(callback){if(costumeArt.complete)callback();else costumeArt.addEventListener('load',callback,{once:true});}
+const coverUrl=getComputedStyle(document.documentElement).getPropertyValue('--park-cover').trim();
+const parkArt=ref(coverUrl.slice(5,-2));
+export function whenCostumesReady(callback){
+  for(const image of [costumeArt,parkArt]){
+    if(!image.complete)image.addEventListener('load',callback,{once:true});
+  }
+  if(costumeArt.complete&&parkArt.complete)callback();
+}
+
+// Trace the ears, cheeks and scarves once in the cover's native coordinates.
+const parkHeads=[
+  {x:436,y:414,size:274,path:'M437 598 Q437 570 445 550 L439 556 Q440 505 466 490 Q487 405 505 416 L540 444 Q570 430 608 458 L624 463 Q660 432 665 456 L672 476 L696 502 L692 520 Q701 532 696 539 Q723 604 674 645 Q695 671 670 681 L658 716 Q580 620 442 646Z'},
+  {x:742,y:575,size:211,path:'M749 640 Q736 568 756 580 L800 600 Q845 580 887 600 Q912 580 913 617 Q945 651 933 681 L953 730 Q882 693 749 715 Q738 672 749 640Z'}
+];
+function parkHead(skin){
+  const head=parkHeads[skin];
+  if(!head.canvas){
+    const canvas=document.createElement('canvas');
+    canvas.width=head.size;
+    canvas.height=310;
+    const ctx=canvas.getContext('2d');
+    ctx.translate(-head.x,-head.y);
+    ctx.clip(new Path2D(head.path));
+    ctx.drawImage(parkArt,0,0);
+    head.canvas=canvas;
+  }
+  return head.canvas;
+}
+
+function packCannon(ctx,skin,shot){
+  const glow=skin?'#69fff4':'#ffb949';
+  ctx.save();
+  ctx.translate(4-Math.max(0,shot-.12)*28,-36);
+  ctx.scale(.86,.82);
+  ctx.lineJoin='round';
+  costumeShape(ctx,'M-27 -9 L-19 -15 H-8 L-4 -9 V8 H-27Z',fabric(ctx,-15,8,'#ce8340','#582f28'),2);
+  costumeShape(ctx,'M-23 -5 H22 V5 H-23Z',fabric(ctx,-5,5,'#c4e9ff','#35283e'),2);
+  costumeShape(ctx,'M-30 -6 L-25 -10 H-10 L-5 -6 V6 L-10 10 H-25 L-30 6Z',fabric(ctx,-10,10,'#647491','#231b35'),2);
+  for(const x of [-18,0,17]){
+    ctx.save();
+    ctx.translate(x,0);
+    if(x===-18){
+      costumeShape(ctx,'M-7 0 A7 7 0 1 1 7 0 A7 7 0 1 1 -7 0',glow,2,'#b37640');
+      costumeShape(ctx,'M0 -6 L2 -2 L6 0 L2 2 L0 6 L-2 2 L-6 0 L-2 -2Z','#fff');
+    }else{
+      costumeShape(ctx,'M-3 -7 H6 V7 H-3Z',fabric(ctx,-7,7,'#ffd680','#96502c'),1.8);
+      ctx.fillStyle=glow;
+      ctx.fillRect(-1,-5,2,10);
+    }
+    ctx.restore();
+  }
+  if(shot>.12){
+    costumeShape(ctx,'M24 0 L30 -10 L31 -4 L43 0 L31 4 L30 10Z','#fffad6',2,glow);
+  }
+  ctx.restore();
+}
+
+function parkCat(ctx,skin,stride,movement,gear,shot){
+  const fur=skin?'#fff5ee':'#ffae54',stripe=skin?'#a29bbb':'#ae4823';
+  const shade=skin?'#736488':'#81301b';
+  if(!gear){
+    ctx.save();
+    ctx.translate(-23,-19);
+    ctx.rotate(.17*Math.sin(movement));
+    costumeShape(ctx,'M4 3 C-26 13 -25 -18 -14 -15 C-7 -12 -20 -6 3 -6Z',fabric(ctx,-14,7,fur,shade),1.2);
+    costumeShape(ctx,'M-19 -4 L-12 -6 L-10 -2 L-18 1Z',stripe);
+    ctx.restore();
+  }
+  for(const far of [true,false]){
+    if(!far&&!gear){
+      costumeShape(ctx,'M-28 -21 Q-28 -39 -3 -41 Q29 -45 24 -21 Q19 -6 -11 -10 Q-26 -9 -28 -21Z',fabric(ctx,-29,-8,fur,shade),1.4);
+      costumeShape(ctx,'M-18 -29 L-15 -16 L-10 -29 M-8 -30 L-4 -19 L0 -30',stripe);
+    }
+    for(const front of [false,true]){
+      const step=stride*(front?1:-1)*(far?-1:1);
+      ctx.save();
+      ctx.translate((front?14:-19)+(far?9:0),-19);
+      ctx.rotate(step*.43);
+      ctx.translate(0,-Math.max(0,step)*3);
+      if(!gear){
+        costumeShape(ctx,'M-8 0 Q-6 -9 6 -6 Q9 -4 5 10 Q14 18 5 19 H-5 Q-10 18 -7 11Z',fabric(ctx,-3,19,far?shade:stripe,far?stripe:fur),1);
+        costumeShape(ctx,'M-7 4 Q-2 6 5 5 Q0 9 -7 8Z',shade);
+        if(!far){
+          costumeShape(ctx,'M-6 14 Q0 9 6 13 Q11 17 4 18 H-4 Q-8 18 -6 14Z',fabric(ctx,12,19,'#fff6dc',fur));
+          costumeShape(ctx,'M-2 18 Q-3 15 0 15 M3 18 Q2 15 4 15','transparent',.7,shade);
+        }
+      }else if(gear.shoes){
+        ctx.translate(0,19);
+        ctx.scale(.3,.3);
+        paintSneaker(ctx,60);
+      }
+      ctx.restore();
+    }
+  }
+  if(gear){
+    ctx.scale(.2,.2);
+    outfitDetails(ctx,gear,skin?[[83,-308,135,-301],[95,-238],null,null,[65,-342,0]]:[[85,-280,140,-266],[94,-211],null,null,[62,-337,0]]);
+  }else{
+    const head=parkHead(skin);
+    const scarf=skin?'#12515d':'#af2424';
+    costumeShape(ctx,'M-12 -37 Q-8 -55 18 -52 Q32 -50 24 -26 L19 -30 L11 -27Z',scarf);
+    ctx.save();
+    ctx.translate(11,-49);
+    ctx.rotate(.035*Math.sin(movement));
+    ctx.drawImage(head,-22,-27,48,48*head.height/head.width);
+    ctx.restore();
+    packCannon(ctx,skin,shot);
+  }
+}
 // Atlas bounds and the horizontal pivot between the paws (tails are asymmetric).
 const costumes=[
   [0,0,320,312,225], [350,0,641,312,519], [650,0,982,312,826],
@@ -28,7 +136,15 @@ const costumeAnchors=[
   [[865,750,910,752],[874,827],[792,965,57],[892,962,73],[835,707,.12]],
   [[1175,754,1222,754],[1189,829],[1109,964,54],[1202,961,64],[1157,706,.09]]
 ];
-export function paintCostume(ctx,x,y,height,skin,face=1,movement=0,stride=0,gear=null){
+export function paintCostume(ctx,x,y,height,skin,face=1,movement=0,stride=0,gear=null,shot=0){
+  if((skin===0||skin===1)&&parkArt.naturalWidth){
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(face*height/74,height/74*(1-.018*Math.sin(movement)));
+    parkCat(ctx,skin,stride,movement,gear,shot);
+    ctx.restore();
+    return true;
+  }
   if(!costumes[skin]||!costumeArt.naturalWidth)return false;
   const [left,top,right,bottom,pivot]=costumes[skin];
   const tall=bottom-top,scale=height/tall,stretch=Math.sin(movement)*.026;
@@ -266,9 +382,10 @@ export function paintBackdrop(ctx,index,width,offset,room,top,height){
   if(!districtArt.naturalWidth)return false;
   const painting=districtPainting(index);
   const w=painting.width,h=painting.height;
-  const scale=Math.max(width/w,height/h)*(room?1.32:1.1);
+  const inside=room&&room.layout?.kind!=='arcade';
+  const scale=Math.max(width/w,height/h)*(inside?1.32:1.1);
   const cropW=width/scale,cropH=height/scale;
-  const pan=room?.7:Math.min(.95,.12+offset/5100);
+  const pan=inside?.7:Math.min(.95,.12+offset/5100);
   ctx.drawImage(painting,(w-cropW)*pan,(h-cropH)*.46,cropW,cropH,0,top,width,height);
   return true;
 }

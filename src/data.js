@@ -18,7 +18,7 @@ export const ARTIFACTS=[
   {name:'Венец рассвета',icon:'♛',color:'#ffc0ec',x:230,y:170}
 ];
 export const SKINS = [
-  ['Кот-ниндзя','#e98937','#ff5366','ninja','Сразу'],['Космокот','#d9ebf2','#58d8ff','space','Сразу'],
+  ['Шустрик','#e98937','#ff5366','ninja','Сразу'],['Искра','#d9ebf2','#58d8ff','space','Сразу'],
   ['Кот-волшебник','#d99cff','#994fe1','wizard','Тайник в парке'],['Робокот 3000','#a3bdd2','#54f3ff','robot','Тайник в метро'],
   ['Суперколбасик','#ffac50','#ed5046','hero','Тайник на Таймс-сквер'],['Пират Мурр','#ba804e','#f8cb56','pirate','Тайник на мосту'],
   ['Кот-призрак','#b2faff','#6fdcf0','ghost','Тайник на крышах'],['Динокот','#a6df62','#388e57','dino','Тайник в канализации'],
@@ -65,8 +65,24 @@ export const KEY_DEFAULTS = [
   {left:'KeyA',right:'KeyD',jump:'KeyW',use:'KeyS',attack:'KeyF',special:'KeyG',dash:'KeyH'},
   {left:'ArrowLeft',right:'ArrowRight',jump:'ArrowUp',use:'ArrowDown',attack:'KeyK',special:'KeyL',dash:'KeyJ'}
 ];
-export function defaultSave(){return {version:1,artifacts:[],circuits:[],decisions:{},stations:[],mornings:[],unlocked:[0,1],skins:[0,1],gearFound:[],gear:[{},{}],secrets:[],verticalClues:[],verticalRelics:[],bosses:[],levels:[],evidence:[],huntNotes:[],huntSolved:[],huntOpened:[],deduced:false,ending:null,win:false,run:null,music:.42,sfx:.64,muted:false,keys:KEY_DEFAULTS.map(keys=>({...keys}))};}
-export function loadSave(storage){try{const raw=JSON.parse(storage.getItem('sausage-cats-v1'));return raw?.version===1?{...defaultSave(),...raw}:defaultSave();}catch{return defaultSave();}}
+export function defaultSave(){return {version:1,artifacts:[],circuits:[],decisions:{},stations:[],mornings:[],unlocked:[0,1],skins:[0,1],gearFound:[],gear:[{},{}],secrets:[],clearedSecrets:[],clearedVaults:[],verticalClues:[],verticalRelics:[],bosses:[],levels:[],evidence:[],huntNotes:[],huntSolved:[],huntOpened:[],deduced:false,ending:null,win:false,run:null,music:.42,sfx:.64,muted:false,keys:KEY_DEFAULTS.map(keys=>({...keys}))};}
+export function resetAdventure(save){
+  Object.assign(save,{
+    run:null,decisions:{},stations:[],mornings:[],deduced:false,ending:null,
+    clearedSecrets:[],clearedVaults:[]
+  });
+}
+export function loadSave(storage){
+  try{
+    const raw=JSON.parse(storage.getItem('sausage-cats-v1'));
+    if(raw?.version!==1)return defaultSave();
+    const save={...defaultSave(),...raw};
+    // Older saves tracked completed rooms only through the permanent collection.
+    if(!Array.isArray(raw.clearedSecrets))save.clearedSecrets=[...save.secrets];
+    if(!Array.isArray(raw.clearedVaults))save.clearedVaults=[...save.verticalRelics];
+    return save;
+  }catch{return defaultSave();}
+}
 export function persist(storage,save){try{storage.setItem('sausage-cats-v1',JSON.stringify(save));return true;}catch{return false;}}
 export function collect(list,value){if(!list.includes(value))list.push(value);}
 

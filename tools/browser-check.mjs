@@ -139,6 +139,65 @@ async function checkPowers(page){
   assert.deepEqual(errors,[]);
   console.log('Both new heroes selected and played in 2D and 3D.');
 }
+async function checkChapters(){
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  listen(page);
+  await page.goto(url);
+  const run={index:2,count:1,checkpoint:true,snacks:128};
+  await page.evaluate(run=>localStorage.setItem('sausage-cats-v1',JSON.stringify({version:1,run})),run);
+  await page.reload();
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  await click('Выбор уровня');
+  await page.screenshot({path:'docs/screenshots/chapters.png',animations:'disabled'});
+  await click('Операции · 11');
+  await page.locator('.chapter-card').first().getByRole('button',{name:'Одному'}).click();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(300);
+  assert.match(await page.locator('#objective').innerText(),/сигнал/);
+  await page.screenshot({path:'docs/screenshots/operation.png'});
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').getByRole('button',{name:'Выбор уровня'}).click();
+  await click('Аркада · 11');
+  const tracks=page.locator('.chapter-card');
+  assert.equal(await tracks.count(),11);
+  await page.screenshot({path:'docs/screenshots/arcade-list.png',animations:'disabled'});
+  await tracks.first().getByRole('button',{name:'Одному'}).click();
+  await page.keyboard.down('ArrowRight');
+  await page.waitForTimeout(620);
+  await page.keyboard.press('ArrowUp');
+  await page.waitForTimeout(305);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.down('g');
+  await page.waitForTimeout(900);
+  await page.keyboard.up('g');
+  await page.keyboard.up('ArrowRight');
+  await page.screenshot({path:'docs/screenshots/arcade.png'});
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').getByRole('button',{name:'Выбор уровня'}).click();
+  await tracks.last().getByRole('button',{name:'Вдвоём'}).click();
+  assert.match(await page.locator('#stats').innerText(),/2P/);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').getByRole('button',{name:'Выбор уровня'}).click();
+  await click('Сюжет · 9');
+  for(const [index,level] of LEVELS.entries()){
+    const card=page.locator('.chapter-card').filter({hasText:level.name});
+    await card.getByRole('button',{name:index%2?'Вдвоём':'Одному'}).click();
+    assert.equal(await page.locator('#place').innerText(),level.name);
+    assert.match(await page.locator('#stats').innerText(),/· [01] 🥓/);
+    await page.keyboard.press('Escape');
+    await click('Уровень сначала');
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').getByRole('button',{name:'Выбор уровня'}).click();
+  }
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.getByRole('button',{name:'Продолжить'}).click();
+  assert.match(await page.locator('#stats').innerText(),/128 🥓/);
+  assert.equal(await page.locator('#place').innerText(),LEVELS[2].name);
+  await page.close();
+  assert.deepEqual(errors,[]);
+  console.log('All chapter starts, retries and campaign resume passed.');
+}
 async function checkGameplay(page,mobile){
   await page.clock.install();
   assert.ok(await page.getByRole('button',{name:'Город после приключения'}).isDisabled());
@@ -904,7 +963,8 @@ try{
     const {page,mobile}=await checkMenus();
     assert.deepEqual(errors,[]);
     console.log('Menu version passed: desktop, narrow touch viewport, offline; menu screenshots saved.');
-    if(process.argv.includes('--menus-only'))await checkKeyboardMenus(page);
+    if(process.argv.includes('--chapters-only'))await checkChapters();
+    else if(process.argv.includes('--menus-only'))await checkKeyboardMenus(page);
     else if(process.argv.includes('--passages-only'))await checkPassages(page);
     else if(process.argv.includes('--powers-only'))await checkPowers(page);
     else if(process.argv.includes('--basketball-only'))await checkBasketball();

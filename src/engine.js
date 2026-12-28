@@ -1,3 +1,4 @@
+import {startSector,stepStation} from './operations.js';
 import {advanceProps,climbProp,collideProps,finishProp,makeCargo,operateProp} from './props.js';
 import {HUNTS,HUNT_ACTION} from './hunts.js';
 import {caseMarker,MORNING,RADIO_REPORTS} from './story.js';
@@ -5,6 +6,7 @@ import {BRANCH_DOOR,CIRCUIT_GATE,SIGNAL_GATE,districtLayout,hazardPhase,lidRaise
 import {activeGear,SKINS,CROSSING_FLAG,ARENA_FLAG,ARENA_OFFSET,collect,COURT_SKINS,END,FLOOR,GEAR,LEVELS,MID_FLAG} from './data.js';
 import {arenaLanding,arenaProjectile,arenaStomp,arenaStrike,arenaUse,counterShot,parrying,patrolStrike,PAW_TIME,createArenaFight,createGuards,createPatrols,startCrownRitual,updateArenaFight,updatePatrols} from './combat.js';
 import {verticalLayout,verticalPulse,verticalVault} from './vertical.js';
+import {arcadeLayout,arcadeTarget,ARCADE_TASKS} from './arcade.js';
 
 const near=(point,target,distance)=>Math.abs(point-target)<=distance;
 const artifactHealth=save=>5+Math.floor(save.artifacts.length/3);
@@ -24,6 +26,71 @@ export function createGame(save,count=1,index=0,free=false,checkpoint=false){
   layout.cargo=makeCargo(layout.props);
   if(flag===ARENA_FLAG)layout.props.forEach((prop,i)=>finishProp(game,i));
   return game;
+}
+export function enterArcade(game,index,operation=false){
+  const layout=arcadeLayout(index);
+  game.arcade=index;
+  game.boss=null;
+  game.room={layout,players:[],progress:[],flag:false,completedAt:[]};
+  game.enemies=createGuards(layout.guards);
+  if(operation)startSector(game,0);
+}
+function arcadeHit(game,player,action,node){
+  if(node.kind==='rocket')return action==='use'&&nearNode(player,node,62);
+  if(node.kind==='drum')return action==='land'&&nearNode(player,node,46);
+  if(node.kind==='fruit'){
+    const fruit=arcadeTarget(node,game.time);
+    return action==='touch'&&near(player.x,fruit.x,45)&&near(player.y-28,fruit.y,49);
+  }
+  if(action==='attack')return nearNode(player,node,64);
+  if(action!=='touch')return false;
+  const shot=game.shots.find(item=>item.friendly&&item.life>0&&near(item.x,node.x,33)&&near(item.y,node.y-42,37));
+  if(!shot)return false;
+  shot.life=0;
+  return true;
+}
+function arcadeAction(game,player,action){
+  const room=game.room,{layout,progress}=room;
+  if(action==='land'&&player.ride.cloud&&!player.ride.taken){
+    player.ride.taken=true;
+    earnSnacks(game,4,player);
+    emit(game,'coin');
+  }
+  for(const [i,node] of layout.nodes.entries()){
+    if(progress.includes(i)||!arcadeHit(game,player,action,node))continue;
+    progress.push(i);
+    room.completedAt[i]=game.time;
+    game.beacons++;
+    earnSnacks(game,5,node);
+    burst(game,node.x,node.y-32,'#ffde52');
+    emit(game,'pickup');
+    if(node.kind==='drum'){
+      player.vy=-735;
+      player.ride=null;
+      player.grounded=false;
+      emit(game,'jump');
+    }
+    if(action==='use')return true;
+  }
+  if(action==='touch'){
+    if(!room.flag&&player.grounded&&nearNode(player,layout.flag,68)){
+      room.flag=true;
+      emit(game,'checkpointArcade','Флажок поднят!');
+    }
+    const next=layout.nodes.find((node,i)=>!progress.includes(i));
+    const leader=game.players[0];
+    room.objective=next?(next.x<leader.x-60?'← ':'')+ARCADE_TASKS[next.kind]+' · '+progress.length+'/3'+
+      (next.x>leader.x+60?' →':''):'Финиш справа → Нажмите «Действие» у арки.';
+  }
+  if(action==='use'&&nearNode(player,layout.finish,60)){
+    if(progress.length===3){
+      if(game.operation)startSector(game,3,game.operation.branch);
+      else game.exit=true;
+    }
+    else emit(game,'notice','Осталось заданий: '+(3-progress.length));
+    return true;
+  }
+  return false;
 }
 export function choosePlan(game,choice){
   if(game.free||game.verticalTrial||game.arenaTrial||game.checkpoint<MID_FLAG||
@@ -134,15 +201,39 @@ function ping(game,boss,amount){
   if(game.index===8){game.save.win=true;collect(game.save.unlocked,9);collect(game.save.levels,game.index);game.complete=true;emit(game,'victory',game.level.hint);}
   else {collect(game.save.evidence,game.index);emit(game,'cleared',game.level.hint);}
 }
+const secretRivals=['Пудинг Прыг-скок','Диджей Пончик','Капитан Кукуруза','Желе Жорик','Бублик Бум','Маис Маэстро','Суфле Сальто','Барон Баранка','Попкорн Первый'];
+const vaultRivals={
+  'dry-log':'Зефир Архивариус','spill-gauge':'Крендель Капля','pressure-key':'Кукурузный корсар',
+  'scaffold-lens':'Мармеладный акробат','elevator-ticket':'Пончик Контролёр','vent-blueprint':'Радио Попкорн'
+};
+function challengeChest(game){
+  const room=game.room;
+  if(room.champion||room.got)return;
+  const {chest,kind,secret}=room.layout;
+  const name=kind==='vault'?vaultRivals[secret.id]:secretRivals[game.index];
+  const variant=kind==='vault'?Object.keys(vaultRivals).indexOf(secret.id)%3:game.index%3;
+  const [champion]=createGuards([['champion',chest.x-122,chest.y]]);
+  const hp=game.count===2?5:3;
+  Object.assign(champion,{name,variant,hp,maxHp:hp});
+  room.champion=champion;
+  game.enemies.push(champion);
+  burst(game,champion.x,champion.y-26,'#ffb74b');
+  emit(game,'bossSecret',name+' охраняет сундук!');
+}
 function hitPatrol(game,enemy,amount){
   enemy.hp=Math.max(0,enemy.hp-amount);enemy.flash=.18;
   burst(game,enemy.x,enemy.y-15,enemy.hp?'#fce29c':'#a2ebd5');emit(game,'hit');
+  if(!enemy.hp&&enemy.kind==='champion'){
+    emit(game,'gate',enemy.name+' сдаётся! Заберите награду у сундука.');
+    burst(game,enemy.x,enemy.y-34,'#ff82bc');
+    return;
+  }
   if(!enemy.hp){earnSnacks(game,1,enemy);emit(game,'coin');}
 }
 function enterRoom(game){
   if(game.level.requires!==undefined&&!game.save.skins.slice(0,game.count).includes(game.level.requires)){emit(game,'notice',`Нужен особый костюм: ${game.level.requires===3?'Робокот 3000':'Тёмный король'}.`);return;}
   const layout=secretLayout(game.index),reward=Object.keys(GEAR).find(id=>GEAR[id].cache&&GEAR[id].level===game.index);
-  const got=game.save.secrets.includes(game.index)&&(!reward||game.save.gearFound.includes(reward));
+  const got=game.save.clearedSecrets.includes(game.index)&&(!reward||game.save.gearFound.includes(reward));
   game.room={secret:true,players:game.players,enemies:game.enemies,shots:game.shots,layout,reward,got,ready:got,
     progress:[],cracked:[],weight:0,deadline:0,hold:0};
   game.enemies=createGuards(layout.guards);
@@ -249,7 +340,7 @@ function touchVertical(game,player,action){
   const secret=layout.secret;
   if(secret&&nearNode(player,secret.door,38)&&game.save.verticalClues.includes(secret.id)){
     if(action==='use'&&(room.opened||game.save.verticalRelics.includes(secret.id))){
-      const vault=verticalVault(secret,layout.tint),got=game.save.verticalRelics.includes(secret.id);
+      const vault=verticalVault(secret,layout.tint),got=game.save.clearedVaults.includes(secret.id);
       game.room={layout:vault,parent:room,players:game.players,enemies:game.enemies,shots:game.shots,progress:[],ready:got,got};
       populateVertical(game);
       roomSpawn(game,{x:110,y:FLOOR});emit(game,'secret',vault.name);return true;
@@ -313,7 +404,7 @@ function moveBaggage(game,player){
   room.ready=room.weight===5;
   if(room.ready){
     for(const cat of game.players)cat.bag=null;
-    emit(game,'gate','Ровно пять! Нажмите «Действие» у сундука.');
+    challengeChest(game);
   }else emit(game,'pickup');
   return true;
 }
@@ -371,7 +462,7 @@ function updateSecret(game,delta){
     const direction=guards.every(enemy=>enemy.x<game.players[0].x)?'←':'→';
     room.objective='Победите оставшихся стражей · '+guards.length+(game.count===1?' '+direction:'');
   }
-  if(room.ready)emit(game,'gate','Замок открыт. Заберите награду!');
+  if(room.ready)challengeChest(game);
 }
 
 function updateVault(game){
@@ -430,12 +521,17 @@ function updateVault(game){
     emit(game,'pickup');
     room.ready=progress.length===nodes.length;
   }
-  if(room.ready)emit(game,'gate','Сундук открыт. Нажмите «Действие» у сундука.');
+  if(room.ready)challengeChest(game);
 }
 
 function touchRoom(game,player,action){
   const room=game.room,{layout}=room;
+  if(layout.kind==='arcade')return arcadeAction(game,player,action);
   if(layout.kind==='vertical')return touchVertical(game,player,action);
+  if(room.champion?.hp&&action==='use'&&nearNode(player,layout.chest,80)){
+    emit(game,'notice','Сначала победите мини-босса!');
+    return true;
+  }
   if(layout.kind==='vault'){
     if(action==='use'&&player.x<169){
       game.players=room.players;
@@ -446,7 +542,13 @@ function touchRoom(game,player,action){
     }
     if(action==='use'&&nearNode(player,layout.chest,43)){
       if(!room.ready){emit(game,'notice',layout.hint);return true;}
-      if(!room.got){room.got=true;collect(game.save.verticalRelics,layout.secret.id);earnSnacks(game,20,layout.chest);emit(game,'vertical-relic',`Находка: ${layout.secret.relic}`);}
+      if(!room.got){
+        room.got=true;
+        collect(game.save.clearedVaults,layout.secret.id);
+        collect(game.save.verticalRelics,layout.secret.id);
+        earnSnacks(game,20,layout.chest);
+        emit(game,'vertical-relic',`Находка: ${layout.secret.relic}`);
+      }
       return true;
     }
     return false;
@@ -480,7 +582,8 @@ function touchRoom(game,player,action){
     }
     if(!room.got){
       room.got=true;
-      if(!game.save.secrets.includes(game.index))earnSnacks(game,15,layout.chest);
+      if(!game.save.clearedSecrets.includes(game.index))earnSnacks(game,15,layout.chest);
+      collect(game.save.clearedSecrets,game.index);
       collect(game.save.secrets,game.index);
       if(game.level.skin!==undefined)collect(game.save.unlocked,game.level.skin);
       const prize=room.reward?GEAR[room.reward].name:game.level.skin!==undefined?'новый скин':'15 колбасок';
@@ -495,7 +598,8 @@ function touchRoom(game,player,action){
     if(!lidRaised(game.time,pot)){emit(game,'notice','Тук! Картошка просит ещё минутку. Дождитесь пара.');return true;}
     room.ready=advanceNodes(game,layout,room.progress,pot);
     burst(game,player.x,player.y-28,'#fff1c4');
-    emit(game,'notice',room.ready?'Обед спасён! Заберите сливочный сифон из сундука.':'Крышка на месте! Готово '+room.progress.length+'/3.');
+    if(room.ready)challengeChest(game);
+    else emit(game,'notice','Крышка на месте! Готово '+room.progress.length+'/3.');
     return true;
   }
   const expected={sequence:'use',collect:'touch',break:'attack',comets:'touch',forgery:'use'}[layout.kind];
@@ -514,7 +618,7 @@ function touchRoom(game,player,action){
     if(layout.fake===index){room.progress.push(index);emit(game,'pickup','Подделка найдена!');}
     else emit(game,'notice','Подлинник! Сравните первую и последнюю цифру.');
   }else if(advanceNodes(game,layout,room.progress,index)&&layout.kind!=='mirror')room.ready=true;
-  if(room.ready)emit(game,'gate','Замок открыт. Заберите награду!');
+  if(room.ready)challengeChest(game);
   return true;
 }
 function carryFirefly(game,player){
@@ -645,7 +749,7 @@ function lightSignal(game,player,landed,delta){
 
 function updatePlayer(game,player,input,delta){
   const room=game.room,boss=game.boss;
-  const route=room?.layout.kind==='route'||room?.layout.kind==='vertical'?room.layout:null;
+  const route=room&&['route','vertical','arcade'].includes(room.layout.kind)?room.layout:null;
   const spawn=room?.flag?route.flag:route?.start;
   for(const timer of ['inv','giant','hit','special','dash','mo','shot','lift','land'])player[timer]=Math.max(0,player[timer]-delta);
   if(!player.hp){player.down-=delta;if(player.down<=0)reset(player,spawn?.x??(room?110:game.checkpoint),spawn?.y);return;}
@@ -777,7 +881,17 @@ function updatePlayer(game,player,input,delta){
     const enemy=game.enemies.find(item=>item.hp&&near(player.x,item.x,27)&&oldY<=item.y-28&&player.y>=item.y-28);
     const stomped=!room&&arenaStomp(game,player,oldY,ping);
     if(stomped||enemy&&player.vy>0){
-      if(!stomped){player.y=enemy.y-28;hitPatrol(game,enemy,2);chargeGuard(game,player);}
+      if(!stomped){
+        player.y=enemy.y-28;
+        hitPatrol(game,enemy,2);
+        chargeGuard(game,player);
+        player.combo=(player.combo??0)+1;
+        if(player.combo>1){
+          earnSnacks(game,Math.min(player.combo,5),player);
+          combatNumber(game,player.x,player.y-82,'Комбо ×'+player.combo,'#77ffdc');
+          emit(game,'coin');
+        }
+      }
       player.vy=-410;player.jumps=0;player.airDash=false;emit(game,'jump');
     }
   }
@@ -791,10 +905,12 @@ function updatePlayer(game,player,input,delta){
       if(!wasGrounded&&player.vy>140){player.land=.16;burst(game,player.x,y,'#b3a58a');}
       player.y=y;player.vy=0;player.jumps=0;player.airDash=false;player.grounded=true;player.ride=plank;
       if(plank.crumble&&!game.crumbles.has(plank))game.crumbles.set(plank,game.time);
+      if(!wasGrounded&&game.arcade!=null)arcadeAction(game,player,'land');
       if(!room&&!wasGrounded)arenaLanding(game,player,ping);
       break;
     }
   }
+  if(player.grounded||player.y>(route?.bottom??650))player.combo=0;
   if(!room&&player.grounded&&player.y===FLOOR&&game.layout.springs.some(x=>near(player.x,x,19))){player.vy=-735;player.grounded=false;player.ride=null;emit(game,'jump');burst(game,player.x,FLOOR,'#9bfbcb');}
   if(player.y>(route?.bottom??650)){
     damage(game,player);
@@ -848,6 +964,14 @@ export const platformX=(plank,time)=>plank.x+Math.sin(time*1.55)* (plank.motion|
 export const occupied=(game,plate)=>game.players.some(player=>player.hp&&player.grounded&&near(player.x,plate,24)&&player.y===FLOOR);
 export function step(game,inputs,delta){
   game.time+=delta;
+  if(game.room?.board){
+    if(stepStation(game,inputs,delta)){
+      game.operation.stage=2;
+      enterArcade(game,game.arcade);
+      moveVerticalTeam(game,game.room.layout.start);
+    }
+    return;
+  }
   for(const popup of game.popups){popup.y-=54*delta;popup.life-=delta;}
   if(game.popups.length)game.popups=game.popups.filter(popup=>popup.life>0);
   if(game.deadline&&game.time>=game.deadline)resetChallenge(game,'Время вышло! Вернитесь к началу испытания.');

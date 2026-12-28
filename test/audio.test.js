@@ -53,12 +53,13 @@ test('music follows the district, encounter, and ending',()=>{
   game.boss.dead=true;
   assert.equal(musicTrack(game),'eerie');
   assert.equal(musicTrack({...game,room:{}}),'secret');
+  assert.equal(musicTrack({...game,room:{champion:{hp:3}}}),'heavy');
   assert.equal(musicTrack({...game,complete:true}),'victory');
 });
 
 test('each arrangement loops after eight bars and has its own tempo and palette',()=>{
   const profiles=[];
-  for(const [track,bpm] of Object.entries({menu:120,pop:120,eerie:78,secret:86,heavy:100,phase:156,victory:128})){
+  for(const [track,bpm] of Object.entries({menu:124,pop:124,eerie:116,secret:112,heavy:132,phase:144,victory:128})){
     const audio=new GameAudio({});
     audio.set(track);
     audio.ctx={state:'running',currentTime:0};

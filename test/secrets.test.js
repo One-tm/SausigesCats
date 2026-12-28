@@ -2,8 +2,53 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {defaultSave} from '../src/data.js';
 import {createGame,step} from '../src/engine.js';
+import {createGuards,updatePatrols} from '../src/combat.js';
 
 const delta=1/120;
+
+test('secret champions warn before a leap, roll or double shot',()=>{
+  for(const variant of [0,1,2]){
+    const game=createGame(defaultSave());
+    game.enemies=createGuards([['champion',300]]);
+    const [boss]=game.enemies;
+    Object.assign(boss,{variant,hp:3});
+    const advance=frames=>{
+      for(let i=0;i<frames;i++)updatePatrols(game,delta,()=>{});
+    };
+    advance(60);
+    assert.ok(boss.windup);
+    assert.equal(game.shots.length,0);
+    advance(72);
+    assert.equal(boss.windup,false);
+    if(variant===0){
+      assert.ok(boss.y<boss.base-80);
+      advance(64);
+      assert.deepEqual(game.shots.map(shot=>shot.vx),[-190,190]);
+    }else if(variant===1){
+      assert.ok(boss.x<boss.home-90);
+      assert.equal(boss.y,boss.base);
+    }else assert.deepEqual(game.shots.map(shot=>shot.vy),[-58,0]);
+  }
+});
+
+test('airborne stomp combos award extra snacks until landing',()=>{
+  const game=enter(0);
+  const [cat]=game.players;
+  game.enemies=createGuards([['crab',200]]);
+  const stomp=()=>{
+    Object.assign(cat,{x:200,y:441,grounded:false,vy:240});
+    step(game,[],delta);
+  };
+  stomp();
+  stomp();
+  assert.equal(game.snacks,2);
+  assert.equal(cat.combo,2);
+  Object.assign(cat,{x:110,y:469,vy:240});
+  step(game,[],delta);
+  assert.equal(cat.combo,0);
+  stomp();
+  assert.equal(game.snacks,3);
+});
 
 function enter(index,count=1){
   const game=createGame(defaultSave(),count,index);
@@ -52,6 +97,14 @@ test('ordinary movement delivers baggage, corrects overweight and unlocks the ti
   walk(chest);use();
   assert.ok(room.ready);
   assert.equal(room.weight,5);
+  use();
+  assert.equal(room.got,false);
+  for(let frame=0;frame<900&&room.champion.hp;frame++){
+    const dx=room.champion.x-cat.x;
+    tick({left:dx<0,right:dx>0,attack:true,special:true,jump:cat.grounded&&Math.abs(dx)<100});
+  }
+  assert.equal(room.champion.hp,0);
+  walk(chest);
   use();
   assert.ok(game.save.gearFound.includes('punch'));
 });
